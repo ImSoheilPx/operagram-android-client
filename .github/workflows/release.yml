@@ -1,0 +1,79 @@
+name: Build and release
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release tag
+        required: true
+        default: v0.1.0
+permissions:
+  contents: read
+concurrency:
+  group: release
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android toolchain
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk/25* /usr/local/lib/android/sdk/ndk/26*
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Configure release signing
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD"
+          printf '%s' "$KEYSTORE" | base64 --decode > TMessagesProj/config/release.keystore
+          printf 'RELEASE_STORE_PASSWORD=%s\nRELEASE_KEY_PASSWORD=%s\nRELEASE_KEY_ALIAS=operagram\n' "$STORE_PASSWORD" "$KEY_PASSWORD" > signing.properties
+      - name: Build signed universal APK
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          chmod +x gradlew
+          ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone --no-daemon --max-workers=2 -POPERAGRAM_BUILD="${VERSION#v}" -PAPP_VERSION_NAME="${VERSION#v}" --stacktrace
+      - name: Verify signature and package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          mkdir release
+          cp TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk release/OperaGram.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose release/OperaGram.apk
+          cd release
+          sha256sum OperaGram.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: release/*
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android
+          path: release
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          COMMIT: ${{ github.sha }}
+        run: gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Initial OperaGram Android release. Available servers are Telegram and OperaGram.'
