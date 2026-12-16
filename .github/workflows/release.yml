@@ -41,6 +41,13 @@ jobs:
           test -n "$KEYSTORE" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD"
           printf '%s' "$KEYSTORE" | base64 --decode > TMessagesProj/config/release.keystore
           printf 'RELEASE_STORE_PASSWORD=%s\nRELEASE_KEY_PASSWORD=%s\nRELEASE_KEY_ALIAS=operagram\n' "$STORE_PASSWORD" "$KEY_PASSWORD" > signing.properties
+          keytool -list -keystore TMessagesProj/config/release.keystore -storepass:env STORE_PASSWORD -alias operagram
+      - uses: actions/cache@v4
+        with:
+          path: |
+            TMessagesProj/.cxx
+            TMessagesProj/build/intermediates/cxx
+          key: android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/**', 'TMessagesProj/build.gradle') }}
       - name: Build signed universal APK
         env:
           VERSION: ${{ inputs.version }}

@@ -1,4 +1,5 @@
 def signingProperties = new Properties()
+ext.operagramSigning = signingProperties
 if (file("signing.properties").exists()) {
     file("signing.properties").withInputStream { signingProperties.load(it) }
     signingProperties.each { key, value -> ext.set(key, value) }
