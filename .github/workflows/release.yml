@@ -42,16 +42,12 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 --decode > TMessagesProj/config/release.keystore
           printf 'RELEASE_STORE_PASSWORD=%s\nRELEASE_KEY_PASSWORD=%s\nRELEASE_KEY_ALIAS=operagram\n' "$STORE_PASSWORD" "$KEY_PASSWORD" > signing.properties
           keytool -list -keystore TMessagesProj/config/release.keystore -storepass:env STORE_PASSWORD -alias operagram
-          keytool -certreq -keystore TMessagesProj/config/release.keystore -storepass:env STORE_PASSWORD -keypass:env KEY_PASSWORD -alias operagram -file "$RUNNER_TEMP/operagram-signing.csr"
-      - uses: actions/cache/restore@v4
-        id: native
+      - uses: actions/cache@v4
         with:
           path: |
             TMessagesProj/.cxx
             TMessagesProj/build/intermediates/cxx
-          key: android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/**', 'TMessagesProj/build.gradle') }}-${{ github.run_id }}
-          restore-keys: |
-            android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/**', 'TMessagesProj/build.gradle') }}
+          key: android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/**', 'TMessagesProj/build.gradle') }}
       - name: Build signed universal APK
         env:
           VERSION: ${{ inputs.version }}
@@ -59,14 +55,6 @@ jobs:
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           chmod +x gradlew
           ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone --no-daemon --max-workers=2 -POPERAGRAM_BUILD="${VERSION#v}" -PAPP_VERSION_NAME="${VERSION#v}" --stacktrace
-      - uses: actions/cache/save@v4
-        if: always() && steps.native.outputs.cache-hit != 'true'
-        continue-on-error: true
-        with:
-          path: |
-            TMessagesProj/.cxx
-            TMessagesProj/build/intermediates/cxx
-          key: ${{ steps.native.outputs.cache-primary-key }}
       - name: Verify signature and package
         env:
           VERSION: ${{ inputs.version }}
