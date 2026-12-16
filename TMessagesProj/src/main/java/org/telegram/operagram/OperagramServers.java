@@ -60,7 +60,7 @@ public class OperagramServers {
         customServersChangedListeners.remove(listener);
     }
 
-    private static final String DEFAULT_HOST = "operagram.nightwolf.shop";
+    private static final String DEFAULT_HOST = "5.159.54.54";
     private static final int    DEFAULT_PORT = 2398;
 
     // OperaGram's own production server RSA key.
