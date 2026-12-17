@@ -1664,9 +1664,8 @@ public class FileLoader extends BaseController {
                 String scope = OperagramServers.serverScopeKeyForAccount(currentAccount);
                 if (!scope.isEmpty()) {
                     int dot = name.lastIndexOf('.');
-                    String base = dot >= 0 ? name.substring(0, dot) : name;
                     String suffix = dot >= 0 ? name.substring(dot) : "";
-                    name = base + "_s" + Integer.toHexString(scope.hashCode()) + suffix;
+                    name = org.telegram.operagram.PhotoCacheKey.forLocation(location.volume_id, location.local_id, scope) + suffix;
                 }
             } catch (Exception e) {
                 FileLog.e(e);

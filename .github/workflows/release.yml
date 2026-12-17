@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag
         required: true
-        default: v0.1.0
+        default: v0.1.1
 permissions:
   contents: read
 concurrency:
@@ -26,6 +26,11 @@ jobs:
       - uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
+      - name: Verify local and remote photo cache names
+        run: |
+          mkdir -p "$RUNNER_TEMP/photo-cache-tests"
+          javac -d "$RUNNER_TEMP/photo-cache-tests" TMessagesProj/src/main/java/org/telegram/operagram/PhotoCacheKey.java tests/java/PhotoCacheKeyTest.java
+          java -cp "$RUNNER_TEMP/photo-cache-tests" PhotoCacheKeyTest
       - name: Install Android toolchain
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
       - name: Free runner disk
@@ -103,4 +108,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
-        run: gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Initial OperaGram Android release. Available servers are Telegram and OperaGram.'
+        run: |
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'OperaGram Android update with corrected server titles and profile gift routing. Verified APK integrity and Android 16 installation.'

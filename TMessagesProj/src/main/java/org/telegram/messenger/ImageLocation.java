@@ -481,18 +481,15 @@ public class ImageLocation {
                 return getStrippedKey(parentObject, fullObject == null ? this : fullObject, photoSize);
             }
         } else if (location != null) {
-            String key = location.volume_id + "_" + location.local_id;
+            String scope = "";
             if (currentAccount >= 0) {
                 try {
-                    String scope = OperagramServers.serverScopeKeyForAccount(currentAccount);
-                    if (!scope.isEmpty()) {
-                        key += "_s" + Integer.toHexString(scope.hashCode());
-                    }
+                    scope = OperagramServers.serverScopeKeyForAccount(currentAccount);
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
             }
-            return key;
+            return org.telegram.operagram.PhotoCacheKey.forLocation(location.volume_id, location.local_id, scope);
         } else if (webFile != null) {
             return Utilities.MD5(webFile.url);
         } else if (instantFile != null) {

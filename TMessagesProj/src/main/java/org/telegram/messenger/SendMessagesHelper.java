@@ -8822,37 +8822,43 @@ public class SendMessagesHelper extends BaseController implements NotificationCe
                         }
                         if (size2.location.volume_id == Integer.MIN_VALUE && size.type.equals(size2.type) || size.w == size2.w && size.h == size2.h) {
                             found = true;
-                            String fileName = size2.location.volume_id + "_" + size2.location.local_id;
-                            String fileName2 = size.location.volume_id + "_" + size.location.local_id;
+                            ImageLocation oldLocation = ImageLocation.getForPhoto(size2, newMedia.photo);
+                            ImageLocation sentLocation = ImageLocation.getForPhoto(size, sentMedia.photo);
+                            String fileName = oldLocation.getKey(newMsgObj, null, false, currentAccount);
+                            String fileName2 = sentLocation.getKey(sentMessage, null, false, currentAccount);
                             if (fileName.equals(fileName2)) {
                                 break;
                             }
                             File cacheFile = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), fileName + ".jpg");
                             File cacheFile2;
                             if (sentMedia.ttl_seconds == 0 && (sentMedia.photo.sizes.size() == 1 || size.w > 90 || size.h > 90) && !singleAlbum) {
-                                cacheFile2 = FileLoader.getInstance(currentAccount).getPathToAttach(size);
+                                File target = FileLoader.getInstance(currentAccount).getPathToAttach(size);
+                                cacheFile2 = new File(target.getParentFile(), fileName2 + ".jpg");
                             } else {
                                 cacheFile2 = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), fileName2 + ".jpg");
                             }
                             cacheFile.renameTo(cacheFile2);
-                            ImageLoader.getInstance().replaceImageInCache(fileName, fileName2, ImageLocation.getForPhoto(size, sentMedia.photo), post);
+                            ImageLoader.getInstance().replaceImageInCache(fileName, fileName2, sentLocation, post);
                             size2.location = size.location;
                             size2.size = size.size;
                             break;
                         }
                     }
                     if (!found) {
-                        String fileName = size2.location.volume_id + "_" + size2.location.local_id;
+                        String fileName = ImageLocation.getForPhoto(size2, newMedia.photo).getKey(newMsgObj, null, false, currentAccount);
                         File cacheFile = new File(FileLoader.getDirectory(FileLoader.MEDIA_DIR_CACHE), fileName + ".jpg");
                         cacheFile.delete();
                         if ("s".equals(size2.type) && strippedNew != null) {
                             newMedia.photo.sizes.set(b, strippedNew);
                             ImageLocation location = ImageLocation.getForPhoto(strippedNew, sentMedia.photo);
-                            ImageLoader.getInstance().replaceImageInCache(fileName, location.getKey(sentMessage, null, false), location, post);
+                            ImageLoader.getInstance().replaceImageInCache(fileName, location.getKey(sentMessage, null, false, currentAccount), location, post);
                         }
                     }
                 }
             }
+            // The visible local message must carry the server reference too, before
+            // it is reloaded from history or a missing size needs to be downloaded.
+            newMedia.photo.file_reference = sentMedia.photo.file_reference;
             if (newMsgObj.isLivePhoto()) {
                 final String videoPath = newMsgObj.messageOwner.attachPath;
                 final String imagePath = params != null ? params.getOrDefault("imagePath", null) : null;

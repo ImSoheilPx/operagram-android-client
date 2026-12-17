@@ -16,6 +16,12 @@ The Android workflow requires repository secrets `ANDROID_KEYSTORE_BASE64`, `AND
 
 For a local build, use JDK 21, the Android SDK 36, NDK 27.2.12479018 and CMake 3.22.1, then run `./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone`.
 
+## Verify a download
+
+Download `OperaGram.apk` and `SHA256SUMS` from the same GitHub release. Compare the APK's SHA-256 with the value in `SHA256SUMS` before installing. On Windows, run `Get-FileHash .\OperaGram.apk -Algorithm SHA256`; on Linux, run `sha256sum --check SHA256SUMS`. A damaged download can have the expected file size while Android rejects its signature.
+
+Release publication now requires APK signature and ZIP integrity checks, plus an installation test on an Android 16 emulator. The **Verify published Android APK** workflow can repeat those checks for an existing release.
+
 ## License
 
 See `LICENSE` and the retained source copyright notices.
