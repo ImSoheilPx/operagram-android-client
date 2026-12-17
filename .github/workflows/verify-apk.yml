@@ -6,6 +6,14 @@ on:
         description: Published release to test
         default: v0.1.0
         required: true
+  workflow_call:
+    inputs:
+      artifact:
+        type: boolean
+        default: false
+      version:
+        type: string
+        default: v0.1.0
 permissions:
   contents: read
 jobs:
@@ -18,13 +26,21 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Download and inspect published APK
+      - uses: actions/download-artifact@v4
+        if: inputs.artifact
+        with:
+          name: android
+      - name: Download published APK
+        if: ${{ !inputs.artifact }}
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ inputs.version }}
         run: |
           gh release download "$VERSION" --pattern OperaGram.apk --pattern SHA256SUMS
+      - name: Verify complete APK contents
+        run: |
           sha256sum --check SHA256SUMS
+          unzip -t OperaGram.apk
           "$ANDROID_HOME/cmdline-tools/latest/bin/apkanalyzer" manifest print OperaGram.apk > manifest.xml
           cat manifest.xml
       - name: Enable hardware acceleration
@@ -43,9 +59,7 @@ jobs:
             adb install --no-streaming OperaGram.apk 2>&1 | tee install-result.txt
             adb shell pm path com.operagram.messenger | tee package-path.txt
             grep -q '^package:' package-path.txt
-      - name: Capture installer diagnostics
-        if: always()
-        run: adb logcat -d > logcat.txt || true
+            adb logcat -d > logcat.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

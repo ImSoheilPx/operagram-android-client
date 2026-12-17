@@ -74,6 +74,7 @@ jobs:
           mkdir release
           cp TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk release/OperaGram.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose release/OperaGram.apk
+          unzip -t release/OperaGram.apk
           cd release
           sha256sum OperaGram.apk > SHA256SUMS
       - uses: actions/upload-artifact@v4
@@ -81,8 +82,13 @@ jobs:
           name: android
           path: release/*
           if-no-files-found: error
-  publish:
+  install:
     needs: build
+    uses: ./.github/workflows/verify-apk.yml
+    with:
+      artifact: true
+  publish:
+    needs: [build, install]
     runs-on: ubuntu-latest
     permissions:
       contents: write
