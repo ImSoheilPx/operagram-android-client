@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag
         required: true
-        default: v0.1.1
+        default: v0.1.2
 permissions:
   contents: read
 concurrency:
@@ -109,4 +109,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'OperaGram Android update with corrected server titles and profile gift routing. Verified APK integrity and Android 16 installation.'
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'OperaGram Android update: photo downloads complete in the viewer again, QR codes carry the OperaGram mark, Persian RTL settings rows align right, and craft failures are reported. Verified APK integrity and installation.'
