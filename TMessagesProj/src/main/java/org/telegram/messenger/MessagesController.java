@@ -18864,7 +18864,7 @@ public class MessagesController extends BaseController implements NotificationCe
                     markContentAsReadMessages.put(dialogId, ids);
                 }
                 ids.addAll(update.messages);
-            } else if (baseUpdate instanceof TL_update.TL_updateStarGiftAuctionState || baseUpdate instanceof TL_update.TL_updateStarGiftAuctionUserState) {
+            } else if (baseUpdate instanceof TL_update.TL_updateStarGiftAuctionState || baseUpdate instanceof TL_update.TL_updateStarGiftAuctionUserState || baseUpdate instanceof TL_update.TL_updateStarGiftCraftFail) {
                 if (updatesOnMainThread == null) {
                     updatesOnMainThread = new ArrayList<>();
                 }
@@ -20045,6 +20045,14 @@ public class MessagesController extends BaseController implements NotificationCe
                         GiftAuctionController.getInstance(currentAccount).processUpdate((TL_update.TL_updateStarGiftAuctionState) baseUpdate);
                     } else if (baseUpdate instanceof TL_update.TL_updateStarGiftAuctionUserState) {
                         GiftAuctionController.getInstance(currentAccount).processUpdate((TL_update.TL_updateStarGiftAuctionUserState) baseUpdate);
+                    } else if (baseUpdate instanceof TL_update.TL_updateStarGiftCraftFail) {
+                        // OperagramServers: a gift craft can fail server-side while the crafting
+                        // sheet is closed (other sessions too). The update carries no fields, so
+                        // the lost-gifts count for the plural text is unknown -- show the generic
+                        // title; the sheet keeps showing its own detailed failed state.
+                        if (LaunchActivity.isActive) {
+                            BulletinFactory.global().createSimpleBulletin(R.raw.error, LocaleController.getString(R.string.GiftCraftFailedTitle)).show();
+                        }
                     } else if (baseUpdate instanceof TL_update.TL_updateStarsRevenueStatus) {
                         BotStarsController.getInstance(currentAccount).onUpdate((TL_update.TL_updateStarsRevenueStatus) baseUpdate);
                     } else if (baseUpdate instanceof TL_update.TL_updateUserStatus) {
