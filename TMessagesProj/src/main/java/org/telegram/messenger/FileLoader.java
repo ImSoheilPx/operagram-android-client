@@ -1657,7 +1657,8 @@ public class FileLoader extends BaseController {
      * string. A mismatch here doesn't show the wrong avatar -- it makes the download's
      * fileDidLoaded callback match nothing, so the avatar just never renders.
      */
-    private static String scopedFileLocationName(TLRPC.FileLocation location, String ext, int currentAccount) {
+    /** Exposed for PhotoViewer: it must track {@code currentFileNames} under the same scoped names. */
+    public static String scopedFileLocationName(TLRPC.FileLocation location, String ext, int currentAccount) {
         String name = getAttachFileName(location, ext);
         if (currentAccount >= 0 && !TextUtils.isEmpty(name)) {
             try {

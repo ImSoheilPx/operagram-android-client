@@ -13578,9 +13578,12 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     return null;
                 }
                 if (videoLocation != null && videoLocation != location) {
-                    return videoLocation.location.volume_id + "_" + videoLocation.location.local_id + ".mp4";
+                    // OperagramServers: FileLoader tracks FileLocation downloads under scoped names
+                    // (see scopedFileLocationName) -- track currentFileNames under the same names
+                    // or didReceivedNotification/checkProgress never match and the spinner sticks.
+                    return FileLoader.scopedFileLocationName(videoLocation.location, "mp4", currentAccount);
                 } else {
-                    return location.location.volume_id + "_" + location.location.local_id + ".jpg";
+                    return FileLoader.scopedFileLocationName(location.location, "jpg", currentAccount);
                 }
             } else {
                 if (index >= imagesArr.size()) {
@@ -13602,7 +13605,8 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                     return FileLoader.getAttachFileName(botInlineResult.document);
                 }  else if (botInlineResult.photo != null) {
                     TLRPC.PhotoSize sizeFull = FileLoader.getClosestPhotoSizeWithSize(botInlineResult.photo.sizes, AndroidUtilities.getPhotoSize());
-                    return FileLoader.getAttachFileName(sizeFull);
+                    // OperagramServers: track under the scoped name the download is keyed by
+                    return sizeFull != null ? FileLoader.scopedFileLocationName(sizeFull.location, null, currentAccount) : FileLoader.getAttachFileName(sizeFull);
                 } else if (botInlineResult.content instanceof TLRPC.TL_webDocument) {
                     return Utilities.MD5(botInlineResult.content.url) + "." + ImageLoader.getHttpUrlExtension(botInlineResult.content.url, FileLoader.getMimeTypePart(botInlineResult.content.mime_type));
                 }
