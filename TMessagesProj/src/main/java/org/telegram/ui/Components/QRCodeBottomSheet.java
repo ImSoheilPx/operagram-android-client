@@ -152,9 +152,12 @@ public class QRCodeBottomSheet extends BottomSheet {
     public Bitmap createQR(Context context, String key, Bitmap oldBitmap) {
         try {
             HashMap<EncodeHintType, Object> hints = new HashMap<>();
-            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.M);
+            // OperagramServers: the centre mark is large, so keep the code decodable with H
+            hints.put(EncodeHintType.ERROR_CORRECTION, ErrorCorrectionLevel.H);
             hints.put(EncodeHintType.MARGIN, 0);
             TelegramQRCodeWriter writer = new TelegramQRCodeWriter();
+            // OperagramServers: the shared bitmap must carry the OperaGram mark, not the stock Telegram logo
+            writer.setCenterDrawable(context.getResources().getDrawable(R.drawable.server_operagram));
             Bitmap bitmap = writer.encode(key, 768, 768, hints, oldBitmap);
             imageSize = writer.getImageSize();
             return bitmap;

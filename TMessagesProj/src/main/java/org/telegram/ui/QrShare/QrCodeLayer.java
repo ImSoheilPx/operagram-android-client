@@ -16,6 +16,8 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel;
 import com.google.zxing.qrcode.encoder.Encoder;
 
+import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.TelegramQRCodeWriter;
 
@@ -84,10 +86,11 @@ public final class QrCodeLayer {
     }
 
     static Code build(String link, int px) {
-        return build(link, px, ErrorCorrectionLevel.M, 0.75f, null);
+        // OperagramServers: the default centre is the OperaGram mark, not the stock Telegram logo
+        return build(link, px, ErrorCorrectionLevel.M, 0.75f, ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.server_operagram));
     }
 
-    /** {@code center} replaces the Telegram logo drawn in the middle (a transparent drawable leaves it blank). */
+    /** {@code center} replaces the OperaGram logo drawn in the middle (a transparent drawable leaves it blank). */
     public static Code build(String link, int px, ErrorCorrectionLevel level, float radiusFactor, android.graphics.drawable.Drawable center) {
         try {
             final HashMap<EncodeHintType, Object> hints = new HashMap<>();
