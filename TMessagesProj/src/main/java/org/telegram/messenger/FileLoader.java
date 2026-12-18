@@ -1350,6 +1350,20 @@ public class FileLoader extends BaseController {
         long documentId = 0;
         int dcId = 0;
         int type = 0;
+        // OperagramServers: captured before the forceCache split so scoped-name fallbacks below
+        // also work for forceCache (cache-dir) lookups, which skip the branch that computes
+        // documentId/dcId. Null for stripped/path sizes and location-less attachments.
+        TLRPC.FileLocation scopedLocation = null;
+        if (attach instanceof TLRPC.PhotoSize) {
+            TLRPC.PhotoSize scopedPhotoSize = (TLRPC.PhotoSize) attach;
+            if (!(scopedPhotoSize instanceof TLRPC.TL_photoStrippedSize) && !(scopedPhotoSize instanceof TLRPC.TL_photoPathSize) && scopedPhotoSize.location != null) {
+                scopedLocation = scopedPhotoSize.location;
+            }
+        } else if (attach instanceof TLRPC.TL_videoSize) {
+            scopedLocation = ((TLRPC.TL_videoSize) attach).location;
+        } else if (attach instanceof TLRPC.FileLocation) {
+            scopedLocation = (TLRPC.FileLocation) attach;
+        }
         if (forceCache) {
             dir = getDirectory(MEDIA_DIR_CACHE);
         } else {
@@ -1437,7 +1451,23 @@ public class FileLoader extends BaseController {
                 return new File(path);
             }
         }
-        return new File(dir, getAttachFileName(attach, ext));
+        String plainName = getAttachFileName(attach, ext);
+        File plainFile = new File(dir, plainName);
+        // OperagramServers: downloads of remote photo/video-size FileLocations are saved under the
+        // server-scoped name (FileLoader.scopedFileLocationName, see loadFileInternal) while
+        // getAttachFileName only knows the plain volume_local name -- so save-to-gallery and
+        // getPathToMessage lookups miss files that are actually on disk. When the DB has no entry
+        // and the plain name is absent, fall back to the scoped name the download was keyed by.
+        if (!plainFile.exists() && scopedLocation != null) {
+            String scopedName = scopedFileLocationName(scopedLocation, ext, UserConfig.selectedAccount);
+            if (!TextUtils.isEmpty(scopedName) && !scopedName.equals(plainName)) {
+                File scopedFile = new File(dir, scopedName);
+                if (scopedFile.exists()) {
+                    return scopedFile;
+                }
+            }
+        }
+        return plainFile;
     }
 
     public FilePathDatabase getFileDatabase() {
