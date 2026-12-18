@@ -13589,7 +13589,25 @@ public class PhotoViewer implements NotificationCenter.NotificationCenterDelegat
                 if (index >= imagesArr.size()) {
                     return null;
                 }
-                return FileLoader.getMessageFileName(imagesArr.get(index).messageOwner);
+                MessageObject messageObject = imagesArr.get(index);
+                TLRPC.TL_messageMediaPhoto mediaPhoto = MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaPhoto ? (TLRPC.TL_messageMediaPhoto) MessageObject.getMedia(messageObject.messageOwner) : null;
+                TLRPC.TL_messageMediaWebPage mediaWebPage = MessageObject.getMedia(messageObject.messageOwner) instanceof TLRPC.TL_messageMediaWebPage ? (TLRPC.TL_messageMediaWebPage) MessageObject.getMedia(messageObject.messageOwner) : null;
+                boolean photoLoad = (mediaPhoto != null && mediaPhoto.photo != null) || (mediaWebPage != null && mediaWebPage.webpage != null);
+                if (photoLoad && !messageObject.isGif()) {
+                    // OperagramServers: the download this viewer starts for a message photo is
+                    // tracked by FileLoader under the server-scoped name (scopedFileLocationName,
+                    // see loadFileInternal) -- getMessageFileName returns the plain volume_local
+                    // name, so fileLoadProgressChanged/fileLoaded/isLoadingFile never match and
+                    // the progress ring sticks at 0% (same mismatch f042aeea fixed for the
+                    // avatar and bot-inline branches). Track under the scoped name of the SAME
+                    // size getImageLocation() loads (high-quality selector).
+                    TLRPC.PhotoSize sizeFull = FileLoader.getClosestPhotoSizeWithSize(messageObject.photoThumbs, AndroidUtilities.getPhotoSize(true), false, null, true);
+                    if (sizeFull != null) {
+                        return FileLoader.scopedFileLocationName(sizeFull.location, "jpg", currentAccount);
+                    }
+                    return null;
+                }
+                return FileLoader.getMessageFileName(messageObject.messageOwner);
             }
         } else if (!imagesArrLocals.isEmpty()) {
             if (index >= imagesArrLocals.size()) {
