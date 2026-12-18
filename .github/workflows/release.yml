@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag
         required: true
-        default: v0.1.3
+        default: v0.1.4
 permissions:
   contents: read
 concurrency:
@@ -109,4 +109,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'OperaGram Android update: full-size photo and video downloads complete reliably now that the server always advertises its own data center for media. Install fresh so cached media metadata is rebuilt. Verified APK integrity and installation.'
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'OperaGram Android update: opening a photo in the viewer now downloads it properly — the client drops a stale media connection key and re-authenticates instead of looping, tracks the download under the name the loader actually uses, and finds saved files on disk. Verified APK integrity and installation.'
