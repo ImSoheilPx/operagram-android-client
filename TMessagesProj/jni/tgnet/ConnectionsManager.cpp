@@ -1473,6 +1473,7 @@ void ConnectionsManager::processServerResponse(TLObject *message, int64_t messag
                         allowInitConnection = false;
                         static std::string authRestart = "AUTH_RESTART";
                         static std::string authKeyPermEmpty = "AUTH_KEY_PERM_EMPTY";
+                        static std::string authKeyUnregistered = "AUTH_KEY_UNREGISTERED";
                         static std::string workerBusy = "WORKER_BUSY_TOO_LONG_RETRY";
                         static std::string integrityCheckClassic = "INTEGRITY_CHECK_CLASSIC_";
                         static std::string captchaCheck = "RECAPTCHA_CHECK_";
@@ -1480,7 +1481,34 @@ void ConnectionsManager::processServerResponse(TLObject *message, int64_t messag
                         bool isWorkerBusy = error->error_code == 500 && error->error_message.find(workerBusy) != std::string::npos;
                         if (LOGS_ENABLED) DEBUG_E("request %p rpc error %d: %s", request, error->error_code, error->error_message.c_str());
 
-                        if (error->error_code == 401 && error->error_message.find(authKeyPermEmpty) != std::string::npos) {
+                        // OperagramServers: 401 AUTH_KEY_UNREGISTERED on a temp-key (PFS) connection
+                        // means the server no longer knows this temp auth key -- its bind to the
+                        // permanent key was dropped/expired server-side (e.g. the bound business key
+                        // was cleaned). Without healing, the same dead key is replayed on every
+                        // retry (observed: upload.getFile 401 loop, PhotoViewer stuck at 0%).
+                        // Heal like AUTH_KEY_PERM_EMPTY: drop the stale temp key for the dc,
+                        // re-handshake (which re-runs auth.bindTempAuthKey), then resend. Bounded
+                        // per request; after 3 failed heals the raw 401 is surfaced to the caller.
+                        uint32_t requestConnType = request->connectionType & 0x0000ffff;
+                        bool tempKeyConnection = requestConnType == ConnectionTypeDownload ||
+                                                 requestConnType == ConnectionTypeUpload ||
+                                                 requestConnType == ConnectionTypeGenericMedia ||
+                                                 requestConnType == ConnectionTypeTemp;
+                        if (error->error_code == 401 && error->error_message.find(authKeyUnregistered) != std::string::npos && tempKeyConnection) {
+                            if (request->serverFailureCount < 3) {
+                                request->serverFailureCount++;
+                                discardResponse = true;
+                                request->minStartTime = (int32_t) (getCurrentTimeMonotonicMillis() / 1000 + 1);
+                                request->startTime = 0;
+
+                                bool media = Connection::isMediaConnectionType(request->connectionType) && datacenter->hasMediaAddress();
+                                if (!datacenter->isHandshaking(media)) {
+                                    datacenter->clearAuthKey(media ? HandshakeTypeMediaTemp : HandshakeTypeTemp);
+                                    saveConfig();
+                                    datacenter->beginHandshake(media ? HandshakeTypeMediaTemp : HandshakeTypeTemp, false);
+                                }
+                            }
+                        } else if (error->error_code == 401 && error->error_message.find(authKeyPermEmpty) != std::string::npos) {
                             discardResponse = true;
                             request->minStartTime = (int32_t) (getCurrentTimeMonotonicMillis() / 1000 + 1);
                             request->startTime = 0;
