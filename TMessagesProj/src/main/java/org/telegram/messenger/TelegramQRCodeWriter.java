@@ -16,8 +16,6 @@
 
 package org.telegram.messenger;
 
-import static org.telegram.messenger.AndroidUtilities.readRes;
-
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -194,9 +192,10 @@ public final class TelegramQRCodeWriter {
       centerDrawable.setBounds(imageX, imageX, imageX + imageSize, imageX + imageSize);
       centerDrawable.draw(canvas);
     } else {
-      Bitmap icon = SvgHelper.getBitmap(readRes(R.raw.qr_logo), imageSize, imageSize, false);
-      canvas.drawBitmap(icon, imageX, imageX, null);
-      icon.recycle();
+      // OperagramServers: no caller-chosen centre still means the OperaGram mark, never the stock Telegram logo
+      Drawable icon = ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.server_operagram);
+      icon.setBounds(imageX, imageX, imageX + imageSize, imageX + imageSize);
+      icon.draw(canvas);
     }
 
     canvas.setBitmap(null);

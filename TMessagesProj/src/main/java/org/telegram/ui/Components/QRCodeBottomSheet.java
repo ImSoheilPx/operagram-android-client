@@ -77,6 +77,9 @@ public class QRCodeBottomSheet extends BottomSheet {
         iconImage = new RLottieImageView(context);
         iconImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
         iconImage.setBackgroundColor(Color.WHITE);
+        // OperagramServers: the QR bitmap already carries the OperaGram mark in its centre (see createQR); the
+        // overlay is shown only when a caller sets a custom centre image
+        iconImage.setVisibility(View.GONE);
         //iconImage.setPadding(-AndroidUtilities.dp(4), -AndroidUtilities.dp(4), -AndroidUtilities.dp(4), -AndroidUtilities.dp(4));
 
         FrameLayout frameLayout = new FrameLayout(context) {
@@ -168,20 +171,23 @@ public class QRCodeBottomSheet extends BottomSheet {
     }
 
     public void setCenterAnimation(int resId) {
-        iconImage.setAutoRepeat(true);
-        iconImage.setAnimation(resId, 60, 60);
-        iconImage.playAnimation();
+        // OperagramServers: the stock Telegram logo animation is never drawn over the code; createQR already
+        // renders the OperaGram mark as the centre
+        iconImage.setVisibility(View.GONE);
     }
 
     public void setCenterImage(int resId) {
+        iconImage.setVisibility(View.VISIBLE);
         iconImage.setImageResource(resId);
     }
 
     public void setCenterImage(Drawable drawable) {
+        iconImage.setVisibility(View.VISIBLE);
         iconImage.setImageDrawable(drawable);
     }
 
     public void setCenterImage(Bitmap bitmap) {
+        iconImage.setVisibility(View.VISIBLE);
         iconImage.setImageBitmap(bitmap);
     }
 

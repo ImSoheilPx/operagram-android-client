@@ -3894,7 +3894,7 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
         return walletAddressTypeface;
     }
 
-    /** The code with a blank middle (the gram is a view over it); see {@link QrCodeLayer#logoShare}. */
+    /** The code with a blank middle (the OperaGram mark is a view over it); see {@link QrCodeLayer#logoShare}. */
     private static QrCodeLayer.Code createWalletQrCode(String address) {
         return QrCodeLayer.build("ton://transfer/" + address, 768, ErrorCorrectionLevel.H, 1.0f, new ColorDrawable(Color.TRANSPARENT));
     }
@@ -3992,17 +3992,12 @@ public class WalletActivity extends UniversalFragment implements NotificationCen
             ));
             final float centerSize = QrCodeLayer.logoShare(code);
             if (centerSize > 0) {
-                if (WalletQrDiamond.isStatic(context)) {
-                    final ImageView gram = new ImageView(context);
-                    gram.setScaleType(ImageView.ScaleType.FIT_XY);
-                    gram.setImageResource(R.drawable.mini_gram_72);
-                    final int gramSize = Math.round(164 * centerSize);
-                    qrContainer.addView(gram, LayoutHelper.createFrame(gramSize, gramSize, Gravity.CENTER));
-                } else {
-                    // The rendered diamond has empty margins in its texture: let the view overhang the blank center.
-                    final int diamondSize = Math.round(164 * centerSize * WalletQrDiamond.OVERHANG);
-                    qrContainer.addView(new WalletQrDiamond(context), LayoutHelper.createFrame(diamondSize, diamondSize, Gravity.CENTER));
-                }
+                // OperagramServers: the blank centre carries the OperaGram mark, never the Gram diamond
+                final ImageView mark = new ImageView(context);
+                mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                mark.setImageResource(R.drawable.server_operagram);
+                final int markSize = Math.round(164 * centerSize);
+                qrContainer.addView(mark, LayoutHelper.createFrame(markSize, markSize, Gravity.CENTER));
             }
 
             copyButton = new TextView(context);

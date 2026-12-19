@@ -86,8 +86,9 @@ public final class QrCodeLayer {
     }
 
     static Code build(String link, int px) {
-        // OperagramServers: the default centre is the OperaGram mark, not the stock Telegram logo
-        return build(link, px, ErrorCorrectionLevel.M, 0.75f, ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.server_operagram));
+        // OperagramServers: the default centre is the OperaGram mark, not the stock Telegram logo; EC H keeps the
+        // large centre hole decodable
+        return build(link, px, ErrorCorrectionLevel.H, 0.75f, ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.server_operagram));
     }
 
     /** {@code center} replaces the OperaGram logo drawn in the middle (a transparent drawable leaves it blank). */
