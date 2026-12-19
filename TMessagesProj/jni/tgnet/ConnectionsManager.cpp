@@ -1502,10 +1502,36 @@ void ConnectionsManager::processServerResponse(TLObject *message, int64_t messag
                                 request->startTime = 0;
 
                                 bool media = Connection::isMediaConnectionType(request->connectionType) && datacenter->hasMediaAddress();
-                                if (!datacenter->isHandshaking(media)) {
+                                // OperagramServers: the handshake must not be allowed to wedge. A
+                                // Handshake stays in Datacenter::handshakes until it completes (or its
+                                // bind is rejected as ENCRYPTED_MESSAGE_INVALID), so a handshake whose
+                                // reply was lost on an idle media socket, or whose bind the server
+                                // refused with a transient 400, leaves isHandshaking() true forever and
+                                // every later 401 skips the heal below -- the request then dies after
+                                // its 3 server failures and only a brand new request (a new tap) tries
+                                // again. So:
+                                //  - reconnect the handshake socket like the stock -404 and
+                                //    neededDatacenters paths do, instead of reusing whatever socket the
+                                //    previous handshake rode on;
+                                //  - the first 401 of a request joins a handshake already in flight
+                                //    (the parallel chunks of one download all 401 together), but once a
+                                //    request has healed and the server still rejects the renewed key,
+                                //    restart the handshake unconditionally -- clearAuthKey() also drops
+                                //    the stale Handshake object, so no wedged handshake blocks healing.
+                                //  - a handshake that has been pending far longer than a DH round trip
+                                //    can take (its reply was lost / the bind is being retried internally)
+                                //    is replaced instead of waited on, so a wedged handshake costs at most
+                                //    this window and not the rest of the session;
+                                static thread_local std::map<uint64_t, int64_t> lastTempKeyHealStart;
+                                uint64_t healKey = ((uint64_t) datacenter->getDatacenterId() << 1) | (media ? 1 : 0);
+                                int64_t healNow = getCurrentTimeMonotonicMillis();
+                                auto lastHeal = lastTempKeyHealStart.find(healKey);
+                                bool handshakeWedged = lastHeal != lastTempKeyHealStart.end() && healNow - lastHeal->second > 15 * 1000;
+                                if (!datacenter->isHandshaking(media) || request->serverFailureCount > 1 || handshakeWedged) {
+                                    lastTempKeyHealStart[healKey] = healNow;
                                     datacenter->clearAuthKey(media ? HandshakeTypeMediaTemp : HandshakeTypeTemp);
                                     saveConfig();
-                                    datacenter->beginHandshake(media ? HandshakeTypeMediaTemp : HandshakeTypeTemp, false);
+                                    datacenter->beginHandshake(media ? HandshakeTypeMediaTemp : HandshakeTypeTemp, true);
                                 }
                             }
                         } else if (error->error_code == 401 && error->error_message.find(authKeyPermEmpty) != std::string::npos) {
