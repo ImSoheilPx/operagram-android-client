@@ -142,6 +142,7 @@ import org.telegram.messenger.SharedPrefsHelper;
 import org.telegram.messenger.TopicsController;
 import org.telegram.messenger.UserConfig;
 import org.telegram.operagram.OperagramUpdater;
+import org.telegram.operagram.OperagramUpdateOverlay;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
@@ -395,6 +396,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
     private WindowAnimatedInsetsProvider rootAnimatedInsetsListener;
 
     public static LaunchActivity instance;
+    private OperagramUpdateOverlay operagramUpdateOverlay;
 
     public boolean voipLaunchedInBackground;
 
@@ -532,6 +534,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                 setVisibility(GONE);
             }
         });
+        operagramUpdateOverlay = OperagramUpdateOverlay.attach(this, frameLayout);
         setupActionBarLayout();
         drawerLayoutContainer.setParentActionBarLayout(actionBarLayout);
         actionBarLayout.setDrawerLayoutContainer(drawerLayoutContainer);
@@ -540,6 +543,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             checkSystemBarColors(true, false);
             if (getLastFragment() != null && getLastFragment().getLastStoryViewer() != null) {
                 getLastFragment().getLastStoryViewer().updatePlayingMode();
+            }
+            if (operagramUpdateOverlay != null) {
+                operagramUpdateOverlay.refresh();
             }
         });
         actionBarLayout.setDelegate(this);
@@ -7394,6 +7400,9 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
         super.onResume();
         WidgetMedia.onAppPaused(false);
         isResumed = true;
+        if (operagramUpdateOverlay != null) {
+            operagramUpdateOverlay.onResume();
+        }
         PipCoordinator.getInstance().onActivityResume(this);
         if (onResumeStaticCallback != null) {
             onResumeStaticCallback.run();

@@ -30,6 +30,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.R;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.messenger.SvgHelper;
+import org.telegram.operagram.OperagramUpdateDownloader;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.BottomSheet;
 import org.telegram.ui.ActionBar.Theme;
@@ -140,6 +141,12 @@ public class UpdateAppAlertDialog extends BottomSheet {
         appUpdate = update;
         accountNum = account;
         setCanceledOnTouchOutside(false);
+        // releases found on GitHub carry an APK link instead of a Telegram document:
+        // those are downloaded and installed inside the app, like Telegram beta does
+        final boolean directApk = appUpdate.document == null && OperagramUpdateDownloader.isApkUrl(appUpdate.url);
+        if (directApk) {
+            OperagramUpdateDownloader.rememberOffer(appUpdate.id, appUpdate.version, appUpdate.url);
+        }
 
         setApplyTopPadding(false);
         setApplyBottomPadding(false);
@@ -253,7 +260,7 @@ public class UpdateAppAlertDialog extends BottomSheet {
         textView.setTextColor(Theme.getColor(Theme.key_dialogTextBlack));
         textView.setSingleLine(true);
         textView.setEllipsize(TextUtils.TruncateAt.END);
-        textView.setText(LocaleController.getString(R.string.AppUpdate));
+        textView.setText(LocaleController.getString(directApk ? R.string.OperagramUpdateTitle : R.string.AppUpdate));
         linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.WRAP_CONTENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL, 23, 16, 23, 0));
 
         TextView messageTextView = new TextView(getContext());
@@ -263,6 +270,8 @@ public class UpdateAppAlertDialog extends BottomSheet {
         messageTextView.setLinkTextColor(Theme.getColor(Theme.key_dialogTextLink));
         if (appUpdate.document != null) {
             messageTextView.setText(LocaleController.formatString("AppUpdateVersionAndSize", R.string.AppUpdateVersionAndSize, appUpdate.version, AndroidUtilities.formatFileSize(appUpdate.document.size)));
+        } else if (directApk) {
+            messageTextView.setText(LocaleController.formatString("OperagramUpdateVersion", R.string.OperagramUpdateVersion, appUpdate.version));
         } else {
             // an update announced by a link (OperagramUpdater, from GitHub) carries no file of its own
             messageTextView.setText(LocaleController.formatString("AppUpdateVersionOnly", R.string.AppUpdateVersionOnly, appUpdate.version));
@@ -294,10 +303,15 @@ public class UpdateAppAlertDialog extends BottomSheet {
         container.addView(shadow, frameLayoutParams);
 
         BottomSheetCell doneButton = new BottomSheetCell(context, false);
-        doneButton.setText(LocaleController.formatString("AppUpdateDownloadNow", R.string.AppUpdateDownloadNow), false);
+        doneButton.setText(LocaleController.formatString(
+                directApk ? "OperagramUpdateDownloadNow" : "AppUpdateDownloadNow",
+                directApk ? R.string.OperagramUpdateDownloadNow : R.string.AppUpdateDownloadNow), false);
         doneButton.background.setOnClickListener(v -> {
             if (appUpdate.document != null) {
                 FileLoader.getInstance(accountNum).loadFile(appUpdate.document, "update", FileLoader.PRIORITY_NORMAL, 1);
+            } else if (directApk) {
+                // stay in the app: the APK streams in behind the bottom progress bar
+                OperagramUpdateDownloader.startUpdate(appUpdate);
             } else if (!TextUtils.isEmpty(appUpdate.url)) {
                 Browser.openUrl(getContext(), appUpdate.url);
             }
@@ -306,7 +320,7 @@ public class UpdateAppAlertDialog extends BottomSheet {
         container.addView(doneButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 50, Gravity.LEFT | Gravity.BOTTOM, 0, 0, 0, 50));
 
         BottomSheetCell scheduleButton = new BottomSheetCell(context, true);
-        scheduleButton.setText(LocaleController.getString(R.string.AppUpdateRemindMeLater), false);
+        scheduleButton.setText(LocaleController.getString(directApk ? R.string.OperagramUpdateRemindLater : R.string.AppUpdateRemindMeLater), false);
         scheduleButton.background.setOnClickListener(v -> dismiss());
         container.addView(scheduleButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 50, Gravity.LEFT | Gravity.BOTTOM, 0, 0, 0, 0));
     }

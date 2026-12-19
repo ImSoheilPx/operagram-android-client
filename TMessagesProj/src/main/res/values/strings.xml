@@ -2785,6 +2785,14 @@
     <string name="AppUpdateDownloadNow">Download Now</string>
     <string name="AppUpdateRemindMeLater">Remind me later</string>
     <string name="AppUpdateChangelogEmpty">**What\'s new?**\n\n• Bug fixes and improvements.</string>
+    <string name="OperagramUpdateTitle">Update OperaGram</string>
+    <string name="OperagramUpdateVersion">Version %1$s</string>
+    <string name="OperagramUpdateDownloadNow">Download Now</string>
+    <string name="OperagramUpdateRemindLater">Remind me later</string>
+    <string name="OperagramUpdateDownloading">Downloading... %1$d%%</string>
+    <string name="OperagramUpdateAction">Update</string>
+    <string name="OperagramUpdateCancel">Cancel download</string>
+    <string name="OperagramUpdateFailed">Couldn\'t download the update. Tap Update to try again.</string>
     <string name="Permanent">Permanent</string>
     <string name="LinkHashExpired">Link is no longer active</string>
     <string name="CancelForwardPrivate">What would you like to do with %1$s from your chat with **%2$s**?</string>

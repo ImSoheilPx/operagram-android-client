@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- In-app updater (OperagramUpdateDownloader / OperagramUpdateOverlay / UpdateAppAlertDialog) -->
+    <string name="OperagramUpdateTitle">به‌روزرسانی OperaGram</string>
+    <string name="OperagramUpdateVersion">نسخه %1$s</string>
+    <string name="OperagramUpdateDownloadNow">دانلود همین الان</string>
+    <string name="OperagramUpdateRemindLater">بعداً به من یادآوری کن</string>
+    <string name="OperagramUpdateDownloading">در حال دانلود... %1$d٪</string>
+    <string name="OperagramUpdateAction">به‌روزرسانی</string>
+    <string name="OperagramUpdateCancel">لغو دانلود</string>
+    <string name="OperagramUpdateFailed">دانلود به‌روزرسانی ناموفق بود. برای تلاش دوباره «به‌روزرسانی» را بزنید.</string>
+</resources>
