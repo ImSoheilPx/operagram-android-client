@@ -8237,7 +8237,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                 }
                             } else {
                                 boolean photoExist = messageObject.mediaExists;
-                                String fileName = FileLoader.getAttachFileName(currentPhotoObject);
+                                // OperagramServers: the loader keys this download by the server-scoped name.
+                                String fileName = getPhotoFileName(currentPhotoObject);
                                 if (hasGamePreview || photoExist || DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject) || FileLoader.getInstance(currentAccount).isLoadingFile(fileName) || currentMessageObject.isSponsored()) {
                                     photoNotSet = false;
                                     if (currentPhotoLocation != null) {
@@ -9699,7 +9700,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                         } else {
                             if (currentPhotoObject != null) {
                                 boolean photoExist = true;
-                                String fileName = FileLoader.getAttachFileName(currentPhotoObject);
+                                // OperagramServers: the loader keys this download by the server-scoped name.
+                                String fileName = getPhotoFileName(currentPhotoObject);
                                 if (messageObject.mediaExists) {
                                     DownloadController.getInstance(currentAccount).removeLoadingFileObserver(this);
                                 } else {
@@ -14521,7 +14523,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 radialProgress.setIcon(MediaActionDrawable.ICON_NONE, ifSame, animated);
                 return;
             }
-            fileName = FileLoader.getAttachFileName(currentPhotoObject);
+            // OperagramServers: query the name the photo download is actually tracked under.
+            fileName = getPhotoFileName(currentPhotoObject);
             fileExists = currentMessageObject.mediaExists();
         } else if (
             currentMessageObject.type == MessageObject.TYPE_GIF ||
@@ -14549,7 +14552,8 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             fileName = FileLoader.getAttachFileName(documentAttach);
             fileExists = currentMessageObject.mediaExists();
         } else if (currentPhotoObject != null) {
-            fileName = FileLoader.getAttachFileName(currentPhotoObject);
+            // OperagramServers: query the name the photo download is actually tracked under.
+            fileName = getPhotoFileName(currentPhotoObject);
             fileExists = currentMessageObject.mediaExists();
         }
 
@@ -15021,6 +15025,12 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 }
                 final int cacheType = currentMessageObject.shouldEncryptPhotoOrVideo() ? 2 : 0;
                 if (currentMessageObject.type == MessageObject.TYPE_PHOTO || currentMessageObject.type == MessageObject.TYPE_EXTENDED_MEDIA_PREVIEW) {
+                    if (isPhotoScopedName()) {
+                        // OperagramServers: let ImageReceiver accept the same image key again, otherwise
+                        // a tap after a cancelled or failed load is dropped by its early return and no
+                        // new request is made.
+                        photoImage.cancelLoadImage();
+                    }
                     photoImage.setForceLoading(true);
                     photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, currentPhotoObject.size, null, currentMessageObject, cacheType);
                 } else if (currentMessageObject.type == MessageObject.TYPE_GIF) {
@@ -15192,6 +15202,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
 
     @Override
     public void onFailedDownload(String fileName, boolean canceled) {
+        if (!canceled && currentMessageObject != null && currentMessageObject.type == MessageObject.TYPE_PHOTO && isPhotoScopedName()) {
+            // OperagramServers: without an observer update the bubble keeps claiming the photo is
+            // still loading after its request failed. Treat the failure like a cancelled load so
+            // updateButtonState() below puts the button back to the download arrow; didPressButton()
+            // resets the ImageReceiver before the next attempt so one tap really re-requests it.
+            currentMessageObject.loadingCancelled = true;
+        }
         updateButtonState(true, documentAttachType == DOCUMENT_ATTACH_TYPE_AUDIO || documentAttachType == DOCUMENT_ATTACH_TYPE_MUSIC, false);
     }
 
@@ -23985,6 +24002,37 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         return msg.messageOwner.reactions.reactions_as_tags;
     }
 
+    /**
+     * OperagramServers: remote photo sizes are downloaded and tracked by FileLoader under the
+     * server-scoped name (FileLoader.scopedFileLocationName), while FileLoader.getAttachFileName
+     * only returns the plain volume_local name. Everything that asks FileLoader / DownloadController
+     * about a photo download -- FileLoader.isLoadingFile, ImageLoader.getFileProgressSizes, the
+     * loading-file observer that delivers onSuccessDownload/onFailedDownload, getFilename() -- must
+     * use the same name the download is tracked under, otherwise loading state, progress and
+     * success/failure never match for a photo on a self-hosted server and the bubble keeps showing
+     * the download button. For official Telegram accounts the scope is empty and this returns
+     * exactly getAttachFileName(photoSize).
+     */
+    private String getPhotoFileName(TLRPC.PhotoSize photoSize) {
+        if (photoSize == null) {
+            return null;
+        }
+        TLRPC.FileLocation location = photoSize.location;
+        if (location != null && !(location instanceof TLRPC.TL_fileLocationUnavailable)) {
+            return FileLoader.scopedFileLocationName(location, null, currentAccount);
+        }
+        return FileLoader.getAttachFileName(photoSize);
+    }
+
+    /** True when this cell's photo download is tracked under a server-scoped name (not official Telegram). */
+    private boolean isPhotoScopedName() {
+        if (currentPhotoObject == null || currentPhotoObject.location == null) {
+            return false;
+        }
+        String scoped = getPhotoFileName(currentPhotoObject);
+        return scoped != null && !scoped.equals(FileLoader.getAttachFileName(currentPhotoObject));
+    }
+
     public String getFilename() {
         if (currentMessageObject == null)
             return null;
@@ -23992,7 +24040,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
             if (currentPhotoObject == null) {
                 return null;
             }
-            return FileLoader.getAttachFileName(currentPhotoObject);
+            return getPhotoFileName(currentPhotoObject);
         } else if (
                 currentMessageObject.type == MessageObject.TYPE_GIF ||
                         documentAttachType == DOCUMENT_ATTACH_TYPE_ROUND ||
@@ -24013,7 +24061,7 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         } else if (documentAttachType != DOCUMENT_ATTACH_TYPE_NONE) {
             return FileLoader.getAttachFileName(documentAttach);
         } else if (currentPhotoObject != null) {
-            return FileLoader.getAttachFileName(currentPhotoObject);
+            return getPhotoFileName(currentPhotoObject);
         }
         return null;
     }
