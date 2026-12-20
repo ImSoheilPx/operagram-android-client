@@ -147,6 +147,7 @@ import org.telegram.messenger.utils.DrawableUtils;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
 import org.telegram.messenger.video.OldVideoPlayerRewinder;
+import org.telegram.operagram.OperagramServers;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -9710,9 +9711,15 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                                 if (photoExist || !currentMessageObject.loadingCancelled && DownloadController.getInstance(currentAccount).canDownloadMedia(currentMessageObject) || FileLoader.getInstance(currentAccount).isLoadingFile(fileName)) {
                                     photoImage.setImage(ImageLocation.getForObject(currentPhotoObject, photoParentObject), currentPhotoFilter, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, currentPhotoObject.size, null, currentMessageObject, cacheType);
                                 } else {
+                                    // OperagramServers: DownloadController keeps photo messages of self-hosted
+                                    // accounts out of auto-download, so this branch is their normal state until
+                                    // the user taps the download button.
                                     photoNotSet = true;
                                     if (currentPhotoObjectThumb != null || currentPhotoObjectThumbStripped != null) {
-                                        photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), currentPhotoFilterThumb, currentPhotoObjectThumbStripped, 0, null, currentMessageObject, cacheType);
+                                        // OperagramServers: the server sends no stripped ('i') preview size, so the
+                                        // 'm' thumbnail itself is rendered blurred like official Telegram's preview.
+                                        String thumbFilter = currentPhotoObjectThumbStripped == null && useOperagramBlurredPhotoPreview() ? getOperagramPhotoPreviewThumbFilter(currentPhotoObjectThumb) : currentPhotoFilterThumb;
+                                        photoImage.setImage(null, null, ImageLocation.getForObject(currentPhotoObjectThumb, photoParentObject), thumbFilter, currentPhotoObjectThumbStripped, 0, null, currentMessageObject, cacheType);
                                     } else {
                                         photoImage.setImageBitmap((Drawable) null);
                                     }
@@ -24031,6 +24038,37 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
         }
         String scoped = getPhotoFileName(currentPhotoObject);
         return scoped != null && !scoped.equals(FileLoader.getAttachFileName(currentPhotoObject));
+    }
+
+    /**
+     * OperagramServers: accounts bound to a self-hosted (non-Telegram) server show chat photo
+     * previews blurred and fetch the full 'x' photo only when the user taps the download button,
+     * like official Telegram with auto-download turned off. DownloadController keeps those photo
+     * messages out of auto-download (see DownloadController.canDownloadMediaInternal), and the
+     * preview is the 'm' thumbnail rendered blurred because the server sends no stripped ('i')
+     * preview size. Official Telegram accounts, and accounts without a server binding, keep the
+     * stock behaviour.
+     */
+    private boolean useOperagramBlurredPhotoPreview() {
+        return OperagramServers.hasServerForAccount(currentAccount)
+                && !OperagramServers.serverIsOfficialTelegram(currentAccount);
+    }
+
+    /**
+     * OperagramServers: ImageLoader filter for the blurred photo preview. ImageLoader scales the
+     * decoded image to the filter's width and, for the '_b' suffix, runs Utilities.blurBitmap(
+     * bitmap, 3), which is a no-op on anything larger than 150x150 px. Sizing the target from the
+     * thumbnail's aspect ratio keeps the scaled bitmap under that limit for ordinary and tall
+     * photos alike; ImageReceiver then draws the small result scaled up to the bubble. The
+     * blurred bitmap is kept in ImageLoader's memory LRU under the photo's scoped location key
+     * plus this filter, so each photo is decoded and blurred once and evicted with the cache --
+     * never per draw.
+     */
+    private String getOperagramPhotoPreviewThumbFilter(TLRPC.PhotoSize thumb) {
+        float aspect = thumb != null && thumb.w > 0 && thumb.h > 0 ? (float) thumb.w / thumb.h : 4f / 3f;
+        float widthPx = Math.min(110f, Math.max(36f, (float) Math.sqrt(10000f * aspect)));
+        int size = Math.max(6, Math.round(widthPx / AndroidUtilities.density));
+        return size + "_" + size + "_b";
     }
 
     public String getFilename() {

@@ -22,6 +22,7 @@ import androidx.collection.LongSparseArray;
 
 import org.telegram.SQLite.SQLiteCursor;
 import org.telegram.SQLite.SQLitePreparedStatement;
+import org.telegram.operagram.OperagramServers;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
@@ -625,6 +626,10 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     public boolean canDownloadMedia(int type, long size) {
+        if (type == AUTODOWNLOAD_TYPE_PHOTO && useOperagramPhotoPreview()) {
+            // OperagramServers: dialog-list album thumbnails must not pull full photos either.
+            return false;
+        }
         Preset preset;
         int networkType = ApplicationLoader.getAutodownloadNetworkType();
         if (networkType == StatsController.TYPE_WIFI) {
@@ -685,10 +690,29 @@ public class DownloadController extends BaseController implements NotificationCe
         return canDownloadMediaInternal(messageObject, overrideSize);
     }
 
+    /**
+     * OperagramServers: accounts bound to a self-hosted (non-Telegram) server show chat photo
+     * messages as blurred previews and fetch the full 'x' photo only when the user taps the
+     * download button -- official Telegram's auto-download-off look. The server's
+     * account.getAutoDownloadSettings advertises every photo size as enabled, so without this
+     * rule the auto-download queue, the chat cells (fileAttach / setMessageObject /
+     * updateButtonState) and the dialog-list and shared-media thumbnails would fetch the full
+     * photo straight away. Official Telegram accounts, and accounts without a server binding,
+     * keep the stock behaviour. ChatMessageCell renders the blurred preview for the same accounts.
+     */
+    private boolean useOperagramPhotoPreview() {
+        return OperagramServers.hasServerForAccount(currentAccount)
+                && !OperagramServers.serverIsOfficialTelegram(currentAccount);
+    }
+
     private int canDownloadMediaInternal(MessageObject message) {
         if (message == null || message.messageOwner == null) return 0;
         if (message.messageOwner.media instanceof TLRPC.TL_messageMediaStory) {
             return canPreloadStories() ? 2 : 0;
+        }
+        if (message.type == MessageObject.TYPE_PHOTO && useOperagramPhotoPreview()) {
+            // OperagramServers: standalone photo messages stay preview-only until tapped.
+            return 0;
         }
         TLRPC.Message msg = message.messageOwner;
         int type;
@@ -780,6 +804,10 @@ public class DownloadController extends BaseController implements NotificationCe
         if (message.messageOwner.media instanceof TLRPC.TL_messageMediaStory) {
             return canPreloadStories() ? 2 : 0;
         }
+        if (message.type == MessageObject.TYPE_PHOTO && useOperagramPhotoPreview()) {
+            // OperagramServers: standalone photo messages stay preview-only until tapped.
+            return 0;
+        }
         TLRPC.Message msg = message.messageOwner;
         int type;
         boolean isVideo;
@@ -862,6 +890,11 @@ public class DownloadController extends BaseController implements NotificationCe
         if (message == null || message.media instanceof TLRPC.TL_messageMediaStory) {
             return canPreloadStories() ? 2 : 0;
         }
+        if (message.media instanceof TLRPC.TL_messageMediaPhoto && useOperagramPhotoPreview()) {
+            // OperagramServers: keep self-hosted photo messages out of the auto-download queue
+            // (MessagesStorage.putMessagesInternal) and every other "download now" path.
+            return 0;
+        }
         int type;
         boolean isVideo;
         if ((isVideo = MessageObject.isVideoMessage(message)) || MessageObject.isGifMessage(message) || MessageObject.isRoundVideoMessage(message) || MessageObject.isGameMessage(message)) {
@@ -942,6 +975,10 @@ public class DownloadController extends BaseController implements NotificationCe
     public int canDownloadMedia(TLRPC.Message message, TLRPC.MessageMedia media) {
         if (message == null || media instanceof TLRPC.TL_messageMediaStory) {
             return canPreloadStories() ? 2 : 0;
+        }
+        if (media instanceof TLRPC.TL_messageMediaPhoto && useOperagramPhotoPreview()) {
+            // OperagramServers: self-hosted photo messages stay preview-only until tapped.
+            return 0;
         }
         int type;
         boolean isVideo = false;
@@ -1151,6 +1188,13 @@ public class DownloadController extends BaseController implements NotificationCe
                 TLRPC.Document document = (TLRPC.Document) downloadObject.object;
                 path = FileLoader.getAttachFileName(document);
             } else if (downloadObject.object instanceof TLRPC.Photo) {
+                if (useOperagramPhotoPreview()) {
+                    // OperagramServers: photo auto-download is off for self-hosted accounts, so
+                    // drop queue rows an older build (or the server's all-enabled auto-download
+                    // settings) left behind instead of fetching the full photo in background.
+                    getMessagesStorage().removeFromDownloadQueue(downloadObject.id, downloadObject.type, false);
+                    continue;
+                }
                 TLRPC.Photo photo = (TLRPC.Photo) downloadObject.object;
                 photoSize = FileLoader.getClosestPhotoSizeWithSize(photo.sizes, AndroidUtilities.getPhotoSize());
                 path = FileLoader.getAttachFileName(photoSize);
