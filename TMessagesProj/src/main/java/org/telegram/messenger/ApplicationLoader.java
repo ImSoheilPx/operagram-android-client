@@ -388,24 +388,38 @@ public class ApplicationLoader extends Application {
         }
         SharedPreferences global = MessagesController.getGlobalNotificationsSettings();
         if (!global.getBoolean(BACKGROUND_MIGRATION_KEY, false)) {
-            global.edit()
-                    .putBoolean("pushService", true)
-                    .putBoolean("pushConnection", true)
-                    .putBoolean(BACKGROUND_MIGRATION_KEY, true)
-                    .apply();
+            // OperaGram: seed the two background toggles independently and never overwrite a value
+            // that is already stored. The two settings mean different things (keep the process
+            // pinned vs. keep an MTProto background connection open); forcing the connection on
+            // again for someone who had switched it off is what made "Keep-Alive Service" always
+            // imply an always-on background connection and its data usage.
+            SharedPreferences.Editor globalEditor = global.edit();
+            if (!global.contains("pushService")) {
+                globalEditor.putBoolean("pushService", true);
+            }
+            if (!global.contains("pushConnection")) {
+                globalEditor.putBoolean("pushConnection", true);
+            }
+            globalEditor.putBoolean(BACKGROUND_MIGRATION_KEY, true);
+            globalEditor.apply();
+            boolean pushConnectionEnabled = global.getBoolean("pushConnection", true);
             for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
                 if (!UserConfig.getInstance(a).isClientActivated()) {
                     continue;
                 }
                 SharedPreferences main = MessagesController.getMainSettings(a);
-                main.edit()
-                        .putBoolean("keepAliveService", true)
-                        .putBoolean("backgroundConnection", true)
-                        .apply();
+                SharedPreferences.Editor mainEditor = main.edit();
+                if (!main.contains("keepAliveService")) {
+                    mainEditor.putBoolean("keepAliveService", true);
+                }
+                if (!main.contains("backgroundConnection")) {
+                    mainEditor.putBoolean("backgroundConnection", true);
+                }
+                mainEditor.apply();
                 MessagesController messagesController = MessagesController.getInstance(a);
-                messagesController.keepAliveService = true;
-                messagesController.backgroundConnection = true;
-                ConnectionsManager.getInstance(a).setPushConnectionEnabled(true);
+                messagesController.keepAliveService = main.getBoolean("keepAliveService", true);
+                messagesController.backgroundConnection = main.getBoolean("backgroundConnection", true);
+                ConnectionsManager.getInstance(a).setPushConnectionEnabled(pushConnectionEnabled);
             }
         }
     }

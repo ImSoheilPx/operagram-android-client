@@ -93,6 +93,7 @@ import org.telegram.ui.ChatRightsEditActivity;
 import org.telegram.ui.Components.AlertsCreator;
 import org.telegram.ui.Components.AnimatedEmojiDrawable;
 import org.telegram.ui.Components.BulletinFactory;
+import org.telegram.ui.Components.ForegroundDetector;
 import org.telegram.ui.Components.ImageUpdater;
 import org.telegram.ui.Components.JoinCallAlert;
 import org.telegram.ui.Components.LayoutHelper;
@@ -2619,12 +2620,32 @@ public class MessagesController extends BaseController implements NotificationCe
 
     private Runnable loadAppConfigRunnable = this::loadAppConfig;
 
+    /**
+     * OperaGram: true when there is no started Activity (the app is in the background). The
+     * Keep-Alive foreground service keeps this process alive there, so UI-thread timers would
+     * otherwise keep firing forever; see loadAppConfig/loadWebBrowserConfig.
+     */
+    private boolean isAppInBackground() {
+        ForegroundDetector foregroundDetector = ForegroundDetector.getInstance();
+        return foregroundDetector != null && !foregroundDetector.isForeground();
+    }
+
     public void loadAppConfig() {
         loadAppConfig(true);
     }
 
     public void loadAppConfig(boolean force) {
         AndroidUtilities.cancelRunOnUIThread(loadAppConfigRunnable);
+        if (isAppInBackground()) {
+            // OperaGram: do not wake the paused background connection for a periodic refresh.
+            // sendRequest is immediate by default: tgnet's processRequestQueue then reconnects the
+            // suspended generic connection and the network is resumed for
+            // CONNECTION_BACKGROUND_KEEP_TIME (10 s) -- every 4 minutes, around the clock, as long
+            // as the Keep-Alive service keeps the process alive. Official Telegram's background
+            // process is frozen by Android, so its timers do not run; only refresh in foreground.
+            AndroidUtilities.runOnUIThread(loadAppConfigRunnable, 4 * 60 * 1000 + 10);
+            return;
+        }
         if (force) {
             appConfigFetcher.forceRequest(currentAccount, 0);
         }
@@ -25443,6 +25464,13 @@ public class MessagesController extends BaseController implements NotificationCe
 
     public void loadWebBrowserConfig(boolean force) {
         AndroidUtilities.cancelRunOnUIThread(loadWebConfigRunnable);
+
+        if (isAppInBackground()) {
+            // OperaGram: same reason as loadAppConfig -- a periodic request would reconnect the
+            // suspended background connection and wake the network; only refresh in foreground.
+            AndroidUtilities.runOnUIThread(loadWebConfigRunnable, 60 * 60 * 1000 + 10);
+            return;
+        }
 
         if (webBrowserSettings == null) {
             webBrowserSettingsFetcher.getLocal(currentAccount, null, (h, res) -> AndroidUtilities.runOnUIThread(() -> {

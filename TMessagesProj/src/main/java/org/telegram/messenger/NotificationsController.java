@@ -70,6 +70,7 @@ import org.telegram.messenger.support.LongSparseIntArray;
 import org.telegram.messenger.utils.tlutils.TLKeyboardHelper;
 import org.telegram.messenger.utils.tlutils.TlUtils;
 import org.telegram.messenger.voip.VoIPGroupNotification;
+import org.telegram.operagram.OperagramServers;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
@@ -77,6 +78,7 @@ import org.telegram.tgnet.tl.TL_keyboard;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.BubbleActivity;
 import org.telegram.ui.Components.AvatarDrawable;
+import org.telegram.ui.Components.ForegroundDetector;
 import org.telegram.ui.Components.Forum.ForumUtilities;
 import org.telegram.ui.Components.spoilers.SpoilerEffect;
 import org.telegram.ui.LaunchActivity;
@@ -4203,13 +4205,35 @@ public class NotificationsController extends BaseController implements Notificat
         return channelId;
     }
 
+    /**
+     * OperaGram: while an account is paused in the background, the self-hosted server delivers the
+     * complete update over the MTProto push channel (ConnectionTypePush, registered via
+     * account.registerDevice token_type=7), so a pushed message can be shown without touching the
+     * network. resumeNetworkMaybe() resumed the paused network for CONNECTION_BACKGROUND_KEEP_TIME
+     * (10 s) on every pushed update: the generic/media/download connections were reconnected, the
+     * generic ping/status/app-config loops ran and queued requests were flushed, then everything
+     * was suspended again -- a full connection cycle for every background message. Official
+     * Telegram accounts (and accounts without a server binding) keep the stock wake-up; incoming
+     * calls still wake the network natively (TL_updatesTooLong -> onInternalPushReceived).
+     */
+    private boolean shouldWakeNetworkForNotification() {
+        ForegroundDetector foregroundDetector = ForegroundDetector.getInstance();
+        if (foregroundDetector == null || foregroundDetector.isForeground()) {
+            return true;
+        }
+        return !OperagramServers.hasServerForAccount(currentAccount)
+                || OperagramServers.serverIsOfficialTelegram(currentAccount);
+    }
+
     private void showOrUpdateNotification(boolean notifyAboutLast) {
         if (!getUserConfig().isClientActivated() || pushMessages.isEmpty() && storyPushMessages.isEmpty() || !SharedConfig.showNotificationsForAllAccounts && currentAccount != UserConfig.selectedAccount) {
             dismissNotification();
             return;
         }
         try {
-            getConnectionsManager().resumeNetworkMaybe();
+            if (shouldWakeNetworkForNotification()) {
+                getConnectionsManager().resumeNetworkMaybe();
+            }
 
             Object lastNotification = null;
             long maxDate = 0;
