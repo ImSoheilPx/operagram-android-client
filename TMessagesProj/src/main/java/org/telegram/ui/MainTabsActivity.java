@@ -36,6 +36,7 @@ import androidx.annotation.RequiresApi;
 import androidx.core.graphics.ColorUtils;
 import androidx.core.graphics.Insets;
 import androidx.core.math.MathUtils;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import org.telegram.messenger.AndroidUtilities;
@@ -125,6 +126,28 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     private BlurredBackgroundDrawable tabsViewBackground;
     private View fadeView;
 
+    private static MainTabsActivity activeInstance;
+    /** Height in px of the OperaGram update bar shown at the bottom by the updater, 0 when hidden. */
+    private static int externalUpdateBarHeight;
+
+    /**
+     * Called by the OperaGram updater while its full-width update bar sits at the
+     * bottom of the screen: the floating tabs and the pages move up by that height
+     * so the bar takes the strip above the system navigation bar and the tabs stay
+     * visible above it. Passing 0 restores the normal layout.
+     */
+    public static void setExternalUpdateBarHeight(int heightPx) {
+        final int height = Math.max(0, heightPx);
+        if (externalUpdateBarHeight == height) {
+            return;
+        }
+        externalUpdateBarHeight = height;
+        final MainTabsActivity instance = activeInstance;
+        if (instance != null) {
+            instance.applyExternalUpdateBarHeight();
+        }
+    }
+
     public MainTabsActivity() {
         super();
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -140,7 +163,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         Bulletin.Delegate delegate = new Bulletin.Delegate() {
             @Override
             public int getBottomOffset(int tag) {
-                return navigationBarHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN);
+                return navigationBarHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT + DialogsActivity.MAIN_TABS_MARGIN) + externalUpdateBarHeight;
             }
         };
 
@@ -410,7 +433,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             updateLayout.updateAppUpdateViews(currentAccount, false);
         }
 
+        activeInstance = this;
         updateLayout();
+        applyExternalUpdateBarHeight();
         checkUnreadCount(false);
         return contentView;
     }
@@ -955,13 +980,15 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
         insetRight = systemInsets.right;
 
         navigationBarHeight = systemInsets.bottom;
-        final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
+        final boolean isUpdateLayoutVisible = updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible();
         final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
+        final int barsHeight = updateLayoutHeight + externalUpdateBarHeight;
+        final boolean barsVisible = barsHeight > 0;
         updateLayoutWrapper.setPadding(0, 0, 0, navigationBarHeight);
 
         ViewGroup.MarginLayoutParams lp;
         {
-            final int height = navigationBarHeight + updateLayoutHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS);
+            final int height = navigationBarHeight + barsHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS);
             lp = (ViewGroup.MarginLayoutParams) fadeView.getLayoutParams();
             if (lp.height != height) {
                 lp.height = height;
@@ -969,7 +996,7 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             }
         }
         {
-            int bottomMargin = isUpdateLayoutVisible ? (navigationBarHeight + updateLayoutHeight) : 0;
+            int bottomMargin = barsVisible ? (navigationBarHeight + barsHeight) : 0;
             if (tabletLayout) {
                 bottomMargin = Math.max(bottomMargin, navigationBarHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS));
             }
@@ -984,13 +1011,49 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
         tabsViewWrapper.setPadding(systemInsets.left, 0, systemInsets.right, navigationBarHeight);
 
-        final WindowInsetsCompat consumed = isUpdateLayoutVisible ?
+        final WindowInsetsCompat consumed = barsVisible ?
             insets.inset(0, 0, 0, navigationBarHeight) : insets;
 
         checkUi_tabsPosition();
         checkUi_fadeView();
 
         return super.onApplyWindowInsets(v, consumed);
+    }
+
+    /** Moves the floating tabs, the fade and the pages above the OperaGram update bar while it is shown. */
+    private void applyExternalUpdateBarHeight() {
+        if (contentView == null || viewPager == null) {
+            return;
+        }
+        final boolean isUpdateLayoutVisible = updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible();
+        final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
+        final int barsHeight = updateLayoutHeight + externalUpdateBarHeight;
+        final boolean barsVisible = barsHeight > 0;
+
+        if (fadeView != null && fadeView.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            final ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) fadeView.getLayoutParams();
+            final int height = navigationBarHeight + barsHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS);
+            if (lp.height != height) {
+                lp.height = height;
+                fadeView.setLayoutParams(lp);
+            }
+        }
+        if (viewPager.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            int bottomMargin = barsVisible ? (navigationBarHeight + barsHeight) : 0;
+            if (tabletLayout) {
+                bottomMargin = Math.max(bottomMargin, navigationBarHeight + dp(DialogsActivity.MAIN_TABS_HEIGHT_WITH_MARGINS));
+            }
+            final ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) viewPager.getLayoutParams();
+            if (lp.bottomMargin != bottomMargin) {
+                lp.bottomMargin = bottomMargin;
+                viewPager.setLayoutParams(lp);
+            }
+        }
+
+        checkUi_tabsPosition();
+        checkUi_fadeView();
+        blur3_updateFragmentsGlass();
+        ViewCompat.requestApplyInsets(contentView);
     }
 
     @Override
@@ -1078,6 +1141,10 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
 
     @Override
     public void onFragmentDestroy() {
+        if (activeInstance == this) {
+            activeInstance = null;
+            externalUpdateBarHeight = 0;
+        }
         Bulletin.removeDelegate(this);
         Bulletin.removeDelegate(contentView);
 
@@ -1116,9 +1183,9 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
     }
 
     private void checkUi_tabsPosition() {
-        final boolean isUpdateLayoutVisible = updateLayoutWrapper.isUpdateLayoutVisible();
+        final boolean isUpdateLayoutVisible = updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible();
         final int updateLayoutHeight = isUpdateLayoutVisible ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
-        final int normalY = -(updateLayoutHeight);
+        final int normalY = -(updateLayoutHeight + externalUpdateBarHeight);
         final int hiddenY = normalY + dp(40);
 
         final float factor = animatorTabsVisible.getFloatValue();
@@ -1264,8 +1331,8 @@ public class MainTabsActivity extends ViewPagerActivity implements NotificationC
             return;
         }
 
-        final int updateLayoutHeight = updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible() ? dp(UpdateLayoutWrapper.HEIGHT) : 0;
-        final int bottom = contentView.getHeight() - navigationBarHeight - updateLayoutHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
+        final int barHeight = (updateLayoutWrapper != null && updateLayoutWrapper.isUpdateLayoutVisible() ? dp(UpdateLayoutWrapper.HEIGHT) : 0) + externalUpdateBarHeight;
+        final int bottom = contentView.getHeight() - navigationBarHeight - barHeight - dp(DialogsActivity.MAIN_TABS_MARGIN);
         final int top = bottom - dp(DialogsActivity.MAIN_TABS_HEIGHT);
 
         for (int a = 0, N = fragmentsArr.size(); a < N; a++) {

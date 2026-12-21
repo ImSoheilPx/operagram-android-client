@@ -5,7 +5,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
@@ -22,10 +21,18 @@ import org.telegram.ui.LaunchActivity;
 import org.telegram.ui.MainTabsActivity;
 
 /**
- * The in-app part of the OperaGram updater: a blue download bar pinned above
- * the navigation bar while the APK streams in, which turns into a floating
- * "Update" pill on the chats screen once the file is complete. Tapping the pill
- * installs the APK, or restarts the download when the file is gone.
+ * The in-app part of the OperaGram updater, styled and placed like Telegram
+ * beta's update bar: a full-width blue strip at the very bottom of the window,
+ * directly above the system navigation bar. While the APK streams in it reads
+ * "Downloading... N%" with a round white cancel button at the end; once the
+ * file is complete (or after a cancel) it turns into a full-width "Update"
+ * button that installs the APK, or restarts the download when the file is gone.
+ *
+ * The bar is only shown while the app is on its main screen ({@link MainTabsActivity}
+ * or {@link DialogsActivity} on top of the fragment stack); inside a chat or any
+ * other fragment it is completely gone. While it is visible, {@link MainTabsActivity}
+ * moves its floating bottom tab bar up by the bar's height so the tabs sit above
+ * the bar instead of being covered by it.
  *
  * It lives on {@link LaunchActivity}'s root container so it stays in place
  * while fragments change, and re-attaches itself to {@link OperagramUpdateDownloader}
@@ -34,14 +41,13 @@ import org.telegram.ui.MainTabsActivity;
 public class OperagramUpdateOverlay extends FrameLayout implements OperagramUpdateDownloader.Listener {
 
     private static final int BAR_HEIGHT_DP = 44;
-    private static final int BUTTON_HEIGHT_DP = 44;
-    private static final int BUTTON_MARGIN_DP = 16;
-    private static final int BUTTON_MARGIN_BOTTOM_DP = 16;
+    private static final int CANCEL_TOUCH_DP = 40;
+    private static final int CANCEL_CIRCLE_DP = 26;
 
     private final Activity activity;
-    private final FrameLayout downloadBar;
-    private final TextView downloadText;
-    private final TextView updateButton;
+    private final FrameLayout updateBar;
+    private final TextView barText;
+    private final FrameLayout cancelButton;
     private int bottomInset;
     private boolean listening;
 
@@ -68,56 +74,55 @@ public class OperagramUpdateOverlay extends FrameLayout implements OperagramUpda
         final int blue = Theme.getColor(Theme.key_featuredStickers_addButton);
         final int textColor = Theme.getColor(Theme.key_featuredStickers_buttonText);
 
-        // blue strip above the navigation bar: "Downloading... N%" plus a cancel X
-        downloadBar = new FrameLayout(activity);
+        // full-width strip above the navigation bar: "Downloading... N%" + cancel,
+        // or the full-width "Update" button once the APK is ready
+        updateBar = new FrameLayout(activity);
         final GradientDrawable barBackground = new GradientDrawable();
         barBackground.setColor(blue);
-        downloadBar.setBackground(barBackground);
-        downloadBar.setVisibility(GONE);
-        downloadBar.setElevation(AndroidUtilities.dp(6));
-        downloadBar.setClickable(true);
-        addView(downloadBar, createBarLayoutParams());
+        updateBar.setBackground(barBackground);
+        updateBar.setVisibility(GONE);
+        updateBar.setClickable(true);
+        updateBar.setFocusable(true);
+        updateBar.setOnClickListener(v -> onUpdateBarClick());
+        addView(updateBar, createBarLayoutParams());
 
-        downloadText = new TextView(activity);
-        downloadText.setTextColor(textColor);
-        downloadText.setTypeface(AndroidUtilities.bold());
-        downloadText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        downloadText.setGravity(Gravity.CENTER);
-        downloadText.setSingleLine(true);
-        downloadText.setEllipsize(TextUtils.TruncateAt.END);
-        // symmetric padding keeps the percentage centred while clearing the cancel button
-        downloadText.setPadding(AndroidUtilities.dp(BAR_HEIGHT_DP), 0, AndroidUtilities.dp(BAR_HEIGHT_DP), 0);
-        downloadBar.addView(downloadText, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
+        barText = new TextView(activity);
+        barText.setTextColor(textColor);
+        barText.setTypeface(AndroidUtilities.bold());
+        barText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15);
+        barText.setGravity(Gravity.CENTER);
+        barText.setSingleLine(true);
+        barText.setEllipsize(TextUtils.TruncateAt.END);
+        // symmetric padding keeps the text centred while clearing the cancel button at either end
+        barText.setPadding(AndroidUtilities.dp(CANCEL_TOUCH_DP + 6), 0, AndroidUtilities.dp(CANCEL_TOUCH_DP + 6), 0);
+        updateBar.addView(barText, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.CENTER));
 
-        final TextView cancelButton = new TextView(activity);
-        cancelButton.setText("\u2715");
-        cancelButton.setTextColor(textColor);
-        cancelButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 18);
-        cancelButton.setGravity(Gravity.CENTER);
-        cancelButton.setContentDescription(LocaleController.getString(R.string.OperagramUpdateCancel));
+        // round white cancel button with a blue X, at the end side of the bar
+        cancelButton = new FrameLayout(activity);
         cancelButton.setBackground(Theme.createSelectorDrawable(0x40ffffff, Theme.RIPPLE_MASK_CIRCLE_20DP));
+        cancelButton.setContentDescription(LocaleController.getString(R.string.OperagramUpdateCancel));
+        cancelButton.setClickable(true);
+        cancelButton.setFocusable(true);
         cancelButton.setOnClickListener(v -> OperagramUpdateDownloader.cancel());
-        downloadBar.addView(cancelButton, LayoutHelper.createFrame(BAR_HEIGHT_DP, BAR_HEIGHT_DP, Gravity.RIGHT | Gravity.CENTER_VERTICAL, 0, 0, 2, 0));
 
-        // floating pill at the bottom right of the chats screen: "Update"
-        updateButton = new TextView(activity);
-        updateButton.setText(LocaleController.getString(R.string.OperagramUpdateAction));
-        updateButton.setTextColor(textColor);
-        updateButton.setTypeface(AndroidUtilities.bold());
-        updateButton.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
-        updateButton.setGravity(Gravity.CENTER);
-        updateButton.setSingleLine(true);
-        updateButton.setPadding(AndroidUtilities.dp(20), 0, AndroidUtilities.dp(20), 0);
-        final GradientDrawable buttonBackground = new GradientDrawable();
-        buttonBackground.setColor(blue);
-        buttonBackground.setCornerRadius(AndroidUtilities.dp(BUTTON_HEIGHT_DP / 2f));
-        updateButton.setBackground(buttonBackground);
-        updateButton.setElevation(AndroidUtilities.dp(4));
-        updateButton.setClickable(true);
-        updateButton.setFocusable(true);
-        updateButton.setOnClickListener(v -> onUpdateButtonClick());
-        updateButton.setVisibility(GONE);
-        addView(updateButton, createButtonLayoutParams());
+        final TextView cancelGlyph = new TextView(activity);
+        cancelGlyph.setText("\u2715");
+        cancelGlyph.setTextColor(blue);
+        cancelGlyph.setTypeface(AndroidUtilities.bold());
+        cancelGlyph.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
+        cancelGlyph.setGravity(Gravity.CENTER);
+        final GradientDrawable circleBackground = new GradientDrawable();
+        circleBackground.setShape(GradientDrawable.OVAL);
+        circleBackground.setColor(0xffffffff);
+        cancelGlyph.setBackground(circleBackground);
+        cancelButton.addView(cancelGlyph, LayoutHelper.createFrame(CANCEL_CIRCLE_DP, CANCEL_CIRCLE_DP, Gravity.CENTER));
+
+        final FrameLayout.LayoutParams cancelParams = new FrameLayout.LayoutParams(
+                AndroidUtilities.dp(CANCEL_TOUCH_DP), AndroidUtilities.dp(CANCEL_TOUCH_DP),
+                (LocaleController.isRTL ? Gravity.LEFT : Gravity.RIGHT) | Gravity.CENTER_VERTICAL);
+        cancelParams.leftMargin = AndroidUtilities.dp(2);
+        cancelParams.rightMargin = AndroidUtilities.dp(2);
+        updateBar.addView(cancelButton, cancelParams);
 
         setOnApplyWindowInsetsListener((v, insets) -> {
             final int bottom = insets.getSystemWindowInsetBottom();
@@ -131,68 +136,70 @@ public class OperagramUpdateOverlay extends FrameLayout implements OperagramUpda
 
     private FrameLayout.LayoutParams createBarLayoutParams() {
         final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                LayoutParams.MATCH_PARENT, AndroidUtilities.dp(BAR_HEIGHT_DP), Gravity.BOTTOM | Gravity.RIGHT);
+                LayoutParams.MATCH_PARENT, AndroidUtilities.dp(BAR_HEIGHT_DP), Gravity.BOTTOM);
         params.bottomMargin = bottomInset;
         return params;
     }
 
-    private FrameLayout.LayoutParams createButtonLayoutParams() {
-        final FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                LayoutParams.WRAP_CONTENT, AndroidUtilities.dp(BUTTON_HEIGHT_DP), Gravity.BOTTOM | Gravity.RIGHT);
-        params.rightMargin = AndroidUtilities.dp(BUTTON_MARGIN_DP);
-        params.bottomMargin = bottomInset + AndroidUtilities.dp(BUTTON_MARGIN_BOTTOM_DP);
-        return params;
-    }
-
     private void applyInsets() {
-        final ViewGroup.LayoutParams barParams = downloadBar.getLayoutParams();
+        final ViewGroup.LayoutParams barParams = updateBar.getLayoutParams();
         if (barParams instanceof FrameLayout.LayoutParams) {
             final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) barParams;
             if (params.bottomMargin != bottomInset) {
                 params.bottomMargin = bottomInset;
-                downloadBar.setLayoutParams(params);
-            }
-        }
-        final ViewGroup.LayoutParams buttonParams = updateButton.getLayoutParams();
-        if (buttonParams instanceof FrameLayout.LayoutParams) {
-            final FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) buttonParams;
-            final int bottom = bottomInset + AndroidUtilities.dp(BUTTON_MARGIN_BOTTOM_DP);
-            if (params.bottomMargin != bottom) {
-                params.bottomMargin = bottom;
-                updateButton.setLayoutParams(params);
+                updateBar.setLayoutParams(params);
             }
         }
     }
 
-    /** Re-reads the download state and shows the bar, the pill or nothing. */
+    /** Re-reads the download state and shows the bar or nothing. */
     public void refresh() {
         if (!listening) {
             return;
         }
         final boolean active = OperagramUpdater.enabled() && OperagramUpdateDownloader.hasAcceptedUpdate();
+        final boolean mainScreen = isMainScreen();
         final int state = OperagramUpdateDownloader.getState();
-        if (active && state == OperagramUpdateDownloader.STATE_DOWNLOADING) {
-            updateButton.setVisibility(GONE);
-            downloadBar.setVisibility(VISIBLE);
-            downloadText.setText(LocaleController.formatString(
+        final boolean downloading = active && mainScreen && state == OperagramUpdateDownloader.STATE_DOWNLOADING;
+        final boolean ready = active && mainScreen
+                && (state == OperagramUpdateDownloader.STATE_DOWNLOADED || state == OperagramUpdateDownloader.STATE_IDLE);
+        final boolean visible = downloading || ready;
+        if (downloading) {
+            barText.setText(LocaleController.formatString(
                     "OperagramUpdateDownloading", R.string.OperagramUpdateDownloading, OperagramUpdateDownloader.getPercent()));
-            return;
+        } else if (ready) {
+            barText.setText(LocaleController.getString(R.string.OperagramUpdateAction));
         }
-        downloadBar.setVisibility(GONE);
-        // the pill shows once the APK is complete, and again after a cancel or restart
-        // so there is always a way back into the download
-        final boolean showPill = active
-                && (state == OperagramUpdateDownloader.STATE_DOWNLOADED || state == OperagramUpdateDownloader.STATE_IDLE)
-                && isMainScreen();
-        updateButton.setVisibility(showPill ? VISIBLE : GONE);
+        final int barVisibility = visible ? VISIBLE : GONE;
+        if (updateBar.getVisibility() != barVisibility) {
+            updateBar.setVisibility(barVisibility);
+        }
+        final int cancelVisibility = downloading ? VISIBLE : GONE;
+        if (cancelButton.getVisibility() != cancelVisibility) {
+            cancelButton.setVisibility(cancelVisibility);
+        }
+        syncTabsOffset(visible);
+    }
+
+    /** Moves the floating main tabs above the bar while it is shown, and restores them when it hides. */
+    private void syncTabsOffset(boolean visible) {
+        MainTabsActivity.setExternalUpdateBarHeight(visible ? AndroidUtilities.dp(BAR_HEIGHT_DP) : 0);
     }
 
     private boolean isMainScreen() {
-        final BaseFragment fragment = LaunchActivity.getLastFragment();
+        // look at the main fragment stack so sheets shown in their own window
+        // (BottomSheet fragments) do not make the bar flicker away
+        final LaunchActivity launchActivity = LaunchActivity.instance;
+        final BaseFragment fragment;
+        if (launchActivity != null && launchActivity.actionBarLayout != null) {
+            fragment = launchActivity.actionBarLayout.getLastFragment();
+        } else {
+            fragment = LaunchActivity.getLastFragment();
+        }
         return fragment instanceof MainTabsActivity || fragment instanceof DialogsActivity;
     }
 
-    private void onUpdateButtonClick() {
+    private void onUpdateBarClick() {
         if (!OperagramUpdateDownloader.hasAcceptedUpdate()) {
             refresh();
             return;
@@ -234,5 +241,6 @@ public class OperagramUpdateOverlay extends FrameLayout implements OperagramUpda
             listening = false;
             OperagramUpdateDownloader.removeListener(this);
         }
+        syncTabsOffset(false);
     }
 }

@@ -6298,7 +6298,7 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
             if (progress != null) {
                 progress.init();
             }
-            OperagramUpdater.check(force, (update, failed) -> {
+            final OperagramUpdater.Callback callback = (update, failed) -> {
                 if (progress != null) {
                     progress.end();
                 }
@@ -6310,7 +6310,14 @@ public class LaunchActivity extends BasePermissionsActivity implements INavigati
                         BulletinFactory.of(fragment).createSimpleBulletin(R.raw.chats_infotip, LocaleController.getString(failed ? R.string.UnknownError : R.string.YourVersionIsLatest)).show();
                     }
                 }
-            });
+            };
+            if (force) {
+                OperagramUpdater.check(true, callback);
+            } else {
+                // every app open asks GitHub again: no 12h check throttle and no 24h
+                // "already offered" throttle, so a new release is offered on each open
+                OperagramUpdater.checkOnOpen(callback);
+            }
             return;
         }
         if (ApplicationLoader.applicationLoaderInstance.isCustomUpdate()) {

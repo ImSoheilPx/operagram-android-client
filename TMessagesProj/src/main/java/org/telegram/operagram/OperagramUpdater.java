@@ -67,9 +67,29 @@ public final class OperagramUpdater {
     }
 
     public static void check(boolean force, Callback callback) {
+        startCheck(force, false, callback);
+    }
+
+    /**
+     * App-open check: asks GitHub for the latest release every time the app is
+     * opened, without the 12-hour check throttle and without the 24-hour
+     * "already offered" throttle, so a new release is offered again on every
+     * open until the person accepts or downloads it. While an accepted update
+     * is downloading, downloaded or waiting to be resumed the dialog is not
+     * shown again: the bottom update bar already carries that state.
+     */
+    public static void checkOnOpen(Callback callback) {
+        startCheck(false, true, callback);
+    }
+
+    private static void startCheck(boolean force, boolean onOpen, Callback callback) {
+        if (!enabled()) {
+            AndroidUtilities.runOnUIThread(() -> callback.onResult(null, false));
+            return;
+        }
         final SharedPreferences prefs = ApplicationLoader.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         final long now = System.currentTimeMillis();
-        if (!force && Math.abs(now - prefs.getLong(KEY_LAST_CHECK, 0)) < CHECK_INTERVAL_MS) {
+        if (!force && !onOpen && Math.abs(now - prefs.getLong(KEY_LAST_CHECK, 0)) < CHECK_INTERVAL_MS) {
             AndroidUtilities.runOnUIThread(() -> callback.onResult(null, false));
             return;
         }
@@ -96,7 +116,11 @@ public final class OperagramUpdater {
                     checking = false;
                 }
             }
-            if (update != null && !force && alreadyPrompted(prefs, update.version)) {
+            if (update != null && onOpen && OperagramUpdateDownloader.hasAcceptedUpdate()) {
+                // the bar and its download/install state cover this release
+                update = null;
+            }
+            if (update != null && !force && !onOpen && alreadyPrompted(prefs, update.version)) {
                 update = null;
             }
             if (update != null) {
