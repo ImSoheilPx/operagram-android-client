@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag
         required: true
-        default: v0.1.6
+        default: v0.1.7
 permissions:
   contents: read
 concurrency:
@@ -109,4 +109,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'OperaGram Android update: chat photos show a blurred preview and download the full image only when tapped, and Keep-Alive no longer wakes the network for every background update. Verified APK integrity and installation.'
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'OperaGram Android update — the in-app updater now shows a full-width download and update bar at the bottom of the main screen, the app checks for releases on every open, and blurred photo previews render again. Verified APK integrity and installation.'
