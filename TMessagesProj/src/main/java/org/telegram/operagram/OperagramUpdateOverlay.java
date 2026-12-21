@@ -190,11 +190,22 @@ public class OperagramUpdateOverlay extends FrameLayout implements OperagramUpda
         // look at the main fragment stack so sheets shown in their own window
         // (BottomSheet fragments) do not make the bar flicker away
         final LaunchActivity launchActivity = LaunchActivity.instance;
-        final BaseFragment fragment;
+        BaseFragment fragment = null;
         if (launchActivity != null && launchActivity.actionBarLayout != null) {
-            fragment = launchActivity.actionBarLayout.getLastFragment();
-        } else {
-            fragment = LaunchActivity.getLastFragment();
+            try {
+                fragment = launchActivity.actionBarLayout.getLastFragment();
+            } catch (Exception ignore) {
+                // the overlay is attached in LaunchActivity.onCreate, while
+                // ActionBarLayout has not initialized its stack yet
+                fragment = null;
+            }
+        }
+        if (fragment == null) {
+            try {
+                fragment = LaunchActivity.getLastFragment();
+            } catch (Exception ignore) {
+                fragment = null;
+            }
         }
         return fragment instanceof MainTabsActivity || fragment instanceof DialogsActivity;
     }
