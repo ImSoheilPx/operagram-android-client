@@ -11,6 +11,7 @@ package org.telegram.messenger;
 import android.os.SystemClock;
 
 import org.telegram.messenger.utils.ImmutableByteArrayOutputStream;
+import org.telegram.operagram.OperagramServers;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.NativeByteBuffer;
 import org.telegram.tgnet.TLObject;
@@ -1751,6 +1752,37 @@ public class FileLoadOperation {
 
     }
 
+    /**
+     * OperaGramServers: true when a chunk of a sequential photo download came back shorter than
+     * the chunk that was asked for, i.e. upload.getFile had no more bytes of the stored blob.
+     * <p>
+     * The size this download was started with ({@link #totalBytesCount}) comes from the photo
+     * object the client cached with the message. A photo thumbnail can later be shorter than that
+     * snapshot: OperaGram's server replaces legacy photo 'm' blobs (which used to share the full
+     * original) with a small re-rendered JPEG on the first getFile, and uploads made since then
+     * store a real 'm' thumbnail next to the full-size photo. For those the download used to stall
+     * forever -- the chunk at offset 0 came back with the short blob, the chunk-aligned requests
+     * past it came back empty and were parked in delayedRequestInfos because downloadedBytes never
+     * equalled their offsets, and nothing ever called onFinishLoadingFile, so the thumbnail was
+     * never handed to ImageLoader and the chat cell kept showing its placeholder. A short chunk in
+     * this mode is the blob's real end, exactly as in the totalBytesCount <= 0 branch below.
+     * <p>
+     * Only sequential photo-size / document-thumb downloads qualify ({@link #notLoadedBytesRanges}
+     * is null: downloads that may save parts out of order -- plain-location avatars, web files,
+     * animated thumbs -- set it), and only accounts bound to a self-hosted OperaGram server, so
+     * official Telegram downloads keep the stock behaviour.
+     */
+    private boolean isServerBlobEndedEarly(int currentBytesSize) {
+        if (notLoadedBytesRanges != null || isCdn || key != null || encryptFile) {
+            return false;
+        }
+        if (currentBytesSize <= 0 || currentBytesSize >= currentDownloadChunkSize) {
+            return false;
+        }
+        return OperagramServers.hasServerForAccount(currentAccount)
+                && !OperagramServers.serverIsOfficialTelegram(currentAccount);
+    }
+
     private void delayRequestInfo(RequestInfo requestInfo) {
         delayedRequestInfos.add(requestInfo);
         if (requestInfo.response != null) {
@@ -1960,6 +1992,12 @@ public class FileLoadOperation {
                         finishedDownloading = downloadedBytes >= totalBytesCount || (preloadPrefixSize > 0 && downloadedBytes >= preloadPrefixSize && canFinishPreload() && requestInfos.isEmpty());
                         if (downloadedBytes < totalBytesCount) {
                             finishPreload = true;
+                        }
+                        if (!finishedDownloading && isServerBlobEndedEarly(currentBytesSize)) {
+                            // OperaGramServers: the stored blob is shorter than the size this client
+                            // declared for it, so everything the server has is on disk now.
+                            finishedDownloading = true;
+                            finishPreload = false;
                         }
                     } else {
                         finishedDownloading = currentBytesSize != currentDownloadChunkSize || (totalBytesCount == downloadedBytes || downloadedBytes % currentDownloadChunkSize != 0) && (totalBytesCount <= 0 || totalBytesCount <= downloadedBytes);
