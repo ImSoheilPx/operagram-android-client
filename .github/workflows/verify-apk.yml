@@ -59,7 +59,23 @@ jobs:
             adb install --no-streaming OperaGram.apk 2>&1 | tee install-result.txt
             adb shell pm path com.operagram.messenger | tee package-path.txt
             grep -q '^package:' package-path.txt
-            adb logcat -d > logcat.txt
+            # Smoke launch: open the app, give it time to start, collect any crash.
+            adb logcat -c
+            adb shell monkey -p com.operagram.messenger -c android.intent.category.LAUNCHER 1 || true
+            sleep 15
+            adb shell pidof com.operagram.messenger | tee pid.txt || true
+            adb logcat -d -v threadtime > logcat.txt
+            if grep -q "FATAL EXCEPTION" logcat.txt; then
+              echo "=== APP CRASHED ON LAUNCH ==="
+              grep -A 60 "FATAL EXCEPTION" logcat.txt | head -120
+              exit 1
+            fi
+            if [ ! -s pid.txt ]; then
+              echo "=== APP NOT RUNNING AFTER LAUNCH ==="
+              tail -200 logcat.txt
+              exit 1
+            fi
+            echo "=== APP RUNNING, NO CRASH ON LAUNCH (pid $(cat pid.txt)) ==="
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -68,4 +84,5 @@ jobs:
             manifest.xml
             install-result.txt
             package-path.txt
+            pid.txt
             logcat.txt
