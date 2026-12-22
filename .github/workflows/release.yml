@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag
         required: true
-        default: v0.1.8
+        default: v0.1.9
 permissions:
   contents: read
 concurrency:
@@ -109,4 +109,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'OperaGram Android update — fixes the launch crash introduced in 0.1.7 and adds an emulator smoke-launch check to the release pipeline. Verified APK integrity and installation.'
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Reduce background media downloads and use the OperaGram notification icon.'

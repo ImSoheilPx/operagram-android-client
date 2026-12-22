@@ -78,7 +78,7 @@ public class NotificationsService extends Service {
         PendingIntent pendingIntent = PendingIntent.getActivity(this, 0, openIntent, PendingIntent.FLAG_IMMUTABLE);
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(this, NotificationsController.PUSH_SERVICE_NOTIFICATIONS_CHANNEL)
-                .setSmallIcon(R.drawable.notification)
+                .setSmallIcon(R.drawable.operagram_notification)
                 .setContentText(FACES[random.nextInt(FACES.length)])
                 .setContentIntent(pendingIntent)
                 .setOngoing(true)

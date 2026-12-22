@@ -470,6 +470,16 @@ public class DownloadController extends BaseController implements NotificationCe
         }
     }
 
+    int getIncomingAutodownloadMask() {
+        org.telegram.ui.Components.ForegroundDetector foreground = org.telegram.ui.Components.ForegroundDetector.getInstance();
+        if (foreground != null && !foreground.isForeground() && useOperagramPhotoPreview()) {
+            // Incoming pushes must not enqueue media and keep tgnet's generic
+            // connection awake. Opening a chat still follows its media settings.
+            return 0;
+        }
+        return getAutodownloadMask();
+    }
+
     public int getAutodownloadMask() {
         int result = 0;
         int[] masksArray;
