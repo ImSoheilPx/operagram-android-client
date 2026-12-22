@@ -28,7 +28,7 @@ public class ForegroundDetector implements Application.ActivityLifecycleCallback
         void onBecameBackground();
     }
 
-    private int refs;
+    private volatile int refs;
     private boolean wasInBackground = true;
     private long enterBackgroundTime = 0;
     private CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();

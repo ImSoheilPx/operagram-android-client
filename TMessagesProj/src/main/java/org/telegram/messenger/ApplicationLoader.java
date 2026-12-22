@@ -342,6 +342,7 @@ public class ApplicationLoader extends Application {
                 super.onActivityStarted(activity);
                 if (wasInBackground) {
                     ensureCurrentNetworkGet(true);
+                    DownloadController.resumeOperagramAutodownloads();
                 }
             }
         };

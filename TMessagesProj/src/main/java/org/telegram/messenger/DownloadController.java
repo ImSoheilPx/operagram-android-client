@@ -28,6 +28,7 @@ import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_account;
 import org.telegram.tgnet.tl.TL_stories;
 import org.telegram.ui.Components.Bulletin;
+import org.telegram.ui.Components.ForegroundDetector;
 import org.telegram.ui.LaunchActivity;
 
 import java.io.File;
@@ -256,6 +257,15 @@ public class DownloadController extends BaseController implements NotificationCe
         return localInstance;
     }
 
+    static void resumeOperagramAutodownloads() {
+        for (DownloadController controller : Instance) {
+            if (controller != null && controller.useOperagramPhotoPreview() && controller.getUserConfig().isClientActivated()) {
+                controller.loadAutoDownloadConfig(false);
+                controller.newDownloadObjectsAvailable(controller.getCurrentDownloadMask());
+            }
+        }
+    }
+
     public DownloadController(int instance) {
         super(instance);
         SharedPreferences preferences = MessagesController.getMainSettings(currentAccount);
@@ -350,7 +360,8 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     public void loadAutoDownloadConfig(boolean force) {
-        if (loadingAutoDownloadConfig || !force && Math.abs(System.currentTimeMillis() - getUserConfig().autoDownloadConfigLoadTime) < 24 * 60 * 60 * 1000) {
+        if (loadingAutoDownloadConfig || !force && (shouldDeferAutodownloads()
+                || Math.abs(System.currentTimeMillis() - getUserConfig().autoDownloadConfigLoadTime) < 24 * 60 * 60 * 1000)) {
             return;
         }
         loadingAutoDownloadConfig = true;
@@ -471,13 +482,17 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     int getIncomingAutodownloadMask() {
-        org.telegram.ui.Components.ForegroundDetector foreground = org.telegram.ui.Components.ForegroundDetector.getInstance();
-        if (foreground != null && !foreground.isForeground() && useOperagramPhotoPreview()) {
+        if (shouldDeferAutodownloads()) {
             // Incoming pushes must not enqueue media and keep tgnet's generic
             // connection awake. Opening a chat still follows its media settings.
             return 0;
         }
         return getAutodownloadMask();
+    }
+
+    private boolean shouldDeferAutodownloads() {
+        ForegroundDetector foreground = ForegroundDetector.getInstance();
+        return foreground != null && foreground.isBackground() && useOperagramPhotoPreview();
     }
 
     public int getAutodownloadMask() {
@@ -1177,7 +1192,7 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     protected void processDownloadObjects(int type, ArrayList<DownloadObject> objects) {
-        if (objects.isEmpty()) {
+        if (objects.isEmpty() || shouldDeferAutodownloads()) {
             return;
         }
         ArrayList<DownloadObject> queue;
@@ -1241,6 +1256,9 @@ public class DownloadController extends BaseController implements NotificationCe
     }
 
     protected void newDownloadObjectsAvailable(int downloadMask) {
+        if (shouldDeferAutodownloads()) {
+            return;
+        }
         int mask = getCurrentDownloadMask();
         if ((mask & AUTODOWNLOAD_TYPE_PHOTO) != 0 && (downloadMask & AUTODOWNLOAD_TYPE_PHOTO) != 0 && photoDownloadQueue.isEmpty()) {
             getMessagesStorage().getDownloadQueue(AUTODOWNLOAD_TYPE_PHOTO);
