@@ -1004,6 +1004,10 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
     }
     public static void installSet(BaseFragment fragment, TLObject obj, boolean showBulletIn, Utilities.Callback<Boolean> onDone, Runnable onStickersLoaded) {
         int currentAccount = fragment == null ? UserConfig.selectedAccount : fragment.getCurrentAccount();
+        installSet(currentAccount, fragment, obj, showBulletIn, onDone, onStickersLoaded);
+    }
+
+    public static void installSet(int currentAccount, BaseFragment fragment, TLObject obj, boolean showBulletIn, Utilities.Callback<Boolean> onDone, Runnable onStickersLoaded) {
         View fragmentView = fragment == null ? null : fragment.getFragmentView();
         if (obj == null) {
             return;
@@ -1055,7 +1059,10 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
             } catch (Exception e) {
                 FileLog.e(e);
             }
-            MediaDataController.getInstance(currentAccount).loadStickers(type, false, true, false, p -> {
+            if (error != null) {
+                return;
+            }
+            MediaDataController.getInstance(currentAccount).loadStickers(type, false, false, true, p -> {
                 if (onStickersLoaded != null) {
                     onStickersLoaded.run();
                 }

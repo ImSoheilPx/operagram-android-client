@@ -440,6 +440,7 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
     private SparseIntArray positionToButton = new SparseIntArray();
     private ArrayList<Long> expandedEmojiSets = new ArrayList<>();
     private ArrayList<Long> installedEmojiSets = new ArrayList<>();
+    private final HashSet<Long> installingEmojiSets = new HashSet<>();
     private boolean recentExpanded = false;
     private ArrayList<AnimatedEmojiSpan> recent = new ArrayList<>();
     private ArrayList<TL_stars.TL_starGiftUnique> gifts = new ArrayList<>();
@@ -2796,9 +2797,18 @@ public class SelectAnimatedEmojiDialog extends FrameLayout implements Notificati
                                 expand(p, expandButton);
                             }
 
-                            EmojiPacksAlert.installSet(null, pack.set, false);
-                            installedEmojiSets.add(pack.set.id);
-                            updateRows(true, true);
+                            if (!installingEmojiSets.add(pack.set.id)) {
+                                return;
+                            }
+                            EmojiPacksAlert.installSet(currentAccount, null, pack.set, false, success -> {
+                                installingEmojiSets.remove(pack.set.id);
+                                if (success) {
+                                    installedEmojiSets.add(pack.set.id);
+                                    updateRows(true, true);
+                                } else {
+                                    android.widget.Toast.makeText(getContext(), LocaleController.getString(R.string.ErrorOccurred), android.widget.Toast.LENGTH_SHORT).show();
+                                }
+                            }, SelectAnimatedEmojiDialog.this::updateRowsDelayed);
                         });
                     }
                 }

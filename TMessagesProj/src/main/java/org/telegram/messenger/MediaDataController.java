@@ -325,6 +325,7 @@ public class MediaDataController extends BaseController {
 
     private long loadFeaturedHash[] = new long[2];
     private int loadFeaturedDate[] = new int[2];
+    private final long[] featuredRetryAfter = new long[2];
     public boolean loadFeaturedPremium;
     private ArrayList<TLRPC.StickerSetCovered>[] featuredStickerSets = new ArrayList[]{new ArrayList<>(), new ArrayList<>()};
     private LongSparseArray<TLRPC.StickerSetCovered>[] featuredStickerSetsById = new LongSparseArray[]{new LongSparseArray<>(), new LongSparseArray<>()};
@@ -901,9 +902,20 @@ public class MediaDataController extends BaseController {
     }
 
     public void checkFeaturedEmoji() {
-        if (!loadingFeaturedStickers[1] && (!featuredStickersLoaded[1] || Math.abs(System.currentTimeMillis() / 1000 - loadFeaturedDate[1]) >= 60 * 60)) {
-            loadFeaturedStickers(true, true);
+        final int maxAge = isOperagramCatalog() ? 120 : 3600;
+        if (!loadingFeaturedStickers[1] && (!featuredStickersLoaded[1] || Math.abs(System.currentTimeMillis() / 1000 - loadFeaturedDate[1]) >= maxAge)) {
+            loadFeaturedStickers(true, !featuredStickersLoaded[1]);
         }
+    }
+
+    private boolean isOperagramCatalog() {
+        return org.telegram.operagram.OperagramServers.hasServerForAccount(currentAccount)
+                && !org.telegram.operagram.OperagramServers.serverIsOfficialTelegram(currentAccount);
+    }
+
+    private boolean shouldDeferCatalogNetwork() {
+        org.telegram.ui.Components.ForegroundDetector foreground = org.telegram.ui.Components.ForegroundDetector.getInstance();
+        return isOperagramCatalog() && foreground != null && foreground.isBackground();
     }
 
     public ArrayList<TLRPC.Document> getRecentStickers(int type) {
@@ -2272,7 +2284,11 @@ public class MediaDataController extends BaseController {
         if (loadingFeaturedStickers[emoji ? 1 : 0]) {
             return;
         }
-        loadingFeaturedStickers[emoji ? 1 : 0] = true;
+        final int index = emoji ? 1 : 0;
+        if (!cache && (shouldDeferCatalogNetwork() || android.os.SystemClock.elapsedRealtime() < featuredRetryAfter[index])) {
+            return;
+        }
+        loadingFeaturedStickers[index] = true;
         if (cache) {
             getMessagesStorage().getStorageQueue().postRunnable(() -> {
                 ArrayList<TLRPC.StickerSetCovered> newStickerArray = null;
@@ -2340,29 +2356,27 @@ public class MediaDataController extends BaseController {
                     });
                     putFeaturedStickersToCache(emoji, null, null, date, hash, false);
                 } else {
-                    processLoadedFeaturedStickers(emoji, null, null, false, false, (int) (System.currentTimeMillis() / 1000), hash);
+                    loadingFeaturedStickers[index] = false;
+                    featuredRetryAfter[index] = android.os.SystemClock.elapsedRealtime() + 30000;
                 }
             }));
         }
     }
 
     private void processLoadedFeaturedStickers(boolean emoji, ArrayList<TLRPC.StickerSetCovered> res, ArrayList<Long> unreadStickers, boolean premium, boolean cache, int date, long hash) {
-        AndroidUtilities.runOnUIThread(() -> {
-            loadingFeaturedStickers[emoji ? 1 : 0] = false;
-            featuredStickersLoaded[emoji ? 1 : 0] = true;
-        });
+        final int index = emoji ? 1 : 0;
+        final int maxAge = emoji && isOperagramCatalog() ? 120 : 3600;
+        final boolean refresh = cache && (res == null || Math.abs(System.currentTimeMillis() / 1000 - date) >= maxAge);
         Utilities.stageQueue.postRunnable(() -> {
-            if (cache && (res == null || Math.abs(System.currentTimeMillis() / 1000 - date) >= 60 * 60) || !cache && res == null && hash == 0) {
+            if (res == null) {
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (res != null && hash != 0) {
-                        loadFeaturedHash[emoji ? 1 : 0] = hash;
+                    loadingFeaturedStickers[index] = false;
+                    featuredStickersLoaded[index] = true;
+                    if (refresh) {
+                        loadFeaturedStickers(emoji, false);
                     }
-                    loadingFeaturedStickers[emoji ? 1 : 0] = false;
-                    loadFeaturedStickers(emoji, false);
-                }, res == null && !cache ? 1000 : 0);
-                if (res == null) {
-                    return;
-                }
+                });
+                return;
             }
             if (res != null) {
                 try {
@@ -2379,17 +2393,25 @@ public class MediaDataController extends BaseController {
                         putFeaturedStickersToCache(emoji, stickerSetsNew, unreadStickers, date, hash, premium);
                     }
                     AndroidUtilities.runOnUIThread(() -> {
+                        loadingFeaturedStickers[index] = false;
+                        featuredStickersLoaded[index] = true;
                         unreadStickerSets[emoji ? 1 : 0] = unreadStickers;
                         featuredStickerSetsById[emoji ? 1 : 0] = stickerSetsByIdNew;
                         featuredStickerSets[emoji ? 1 : 0] = stickerSetsNew;
                         loadFeaturedHash[emoji ? 1 : 0] = hash;
                         loadFeaturedDate[emoji ? 1 : 0] = date;
                         loadFeaturedPremium = premium;
-                        loadStickers(emoji ? TYPE_FEATURED_EMOJIPACKS : TYPE_FEATURED, true, false);
+                        if (!shouldDeferCatalogNetwork()) {
+                            loadStickers(emoji ? TYPE_FEATURED_EMOJIPACKS : TYPE_FEATURED, true, false);
+                        }
                         getNotificationCenter().postNotificationName(emoji ? NotificationCenter.featuredEmojiDidLoad : NotificationCenter.featuredStickersDidLoad);
+                        if (refresh) {
+                            loadFeaturedStickers(emoji, false);
+                        }
                     });
                 } catch (Throwable e) {
                     FileLog.e(e);
+                    AndroidUtilities.runOnUIThread(() -> loadingFeaturedStickers[index] = false);
                 }
             } else {
                 AndroidUtilities.runOnUIThread(() -> loadFeaturedDate[emoji ? 1 : 0] = date);
@@ -3093,9 +3115,10 @@ public class MediaDataController extends BaseController {
                     data.reuse();
                     state.dispose();
                 } else {
-                    SQLitePreparedStatement state = getMessagesStorage().getDatabase().executeFast("UPDATE stickers_v2 SET date = ?");
+                    SQLitePreparedStatement state = getMessagesStorage().getDatabase().executeFast("UPDATE stickers_v2 SET date = ? WHERE id = ?");
                     state.requery();
                     state.bindLong(1, date);
+                    state.bindInteger(2, type + 1);
                     state.step();
                     state.dispose();
                 }
@@ -3180,7 +3203,7 @@ public class MediaDataController extends BaseController {
             }
         });
         Utilities.stageQueue.postRunnable(() -> {
-            if (cache && (res == null || BuildVars.DEBUG_PRIVATE_VERSION || Math.abs(System.currentTimeMillis() / 1000 - date) >= 60 * 60) || !cache && res == null && hash == 0) {
+            if (!shouldDeferCatalogNetwork() && (cache && (res == null || BuildVars.DEBUG_PRIVATE_VERSION || Math.abs(System.currentTimeMillis() / 1000 - date) >= 60 * 60) || !cache && res == null && hash == 0 && !isOperagramCatalog())) {
                 AndroidUtilities.runOnUIThread(() -> {
                     if (res != null && hash != 0) {
                         loadHash[type] = hash;

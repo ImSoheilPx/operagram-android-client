@@ -700,7 +700,16 @@ void Connection::onDisconnectedInternal(int32_t reason, int32_t error) {
                 failedConnectionCount = 0;
             }
         }
-        if (error == 0x68 || error == 0x71) {
+        auto &manager = ConnectionsManager::getInstance(currentDatacenter->instanceNum);
+        if (connectionType == ConnectionTypePush && manager.serverOptionsLocked && manager.lastPauseTime != 0 && manager.isNetworkAvailable()) {
+            // A self-hosted push endpoint has no alternate DC to rotate to.
+            // Back off across consecutive failures while Keep-Alive pins the process.
+            waitForReconnectTimer = true;
+            const auto backoff = std::clamp(lastReconnectTimeout, 1000u, 60000u);
+            reconnectTimer->setTimeout(backoff, false);
+            lastReconnectTimeout = std::min(backoff * 2, 60000u);
+            reconnectTimer->start();
+        } else if (error == 0x68 || error == 0x71) {
             if (connectionType != ConnectionTypeProxy) {
                 waitForReconnectTimer = true;
                 reconnectTimer->setTimeout(lastReconnectTimeout, false);
