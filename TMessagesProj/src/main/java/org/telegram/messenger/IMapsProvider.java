@@ -22,6 +22,14 @@ public interface IMapsProvider {
 
     void initializeMaps(Context context);
     IMapView onCreateMapView(Context context);
+    // OperaGram: the map of an account's screen (the OSM map takes its tile URL from the account's server).
+    default IMapView onCreateMapView(Context context, int account) {
+        return onCreateMapView(context);
+    }
+    // OperaGram: the OSM map has no satellite/hybrid tiles; the screens leave those choices out.
+    default boolean supportsMapType(int mapType) {
+        return true;
+    }
     IMarkerOptions onCreateMarkerOptions();
     ICircleOptions onCreateCircleOptions();
     ILatLngBoundsBuilder onCreateLatLngBoundsBuilder();
@@ -70,6 +78,9 @@ public interface IMapsProvider {
         default GLSurfaceView getGlSurfaceView() {
             return null;
         }
+        // OperaGram: a map drawn as a plain view (OSM) redrew (tiles loaded, camera moved); the glass over it captures again.
+        default void setOnRedrawListener(Runnable callback) {
+        }
     }
 
     interface IUISettings {
@@ -83,7 +94,7 @@ public interface IMapsProvider {
         void setTag(Object tag);
         LatLng getPosition();
         void setPosition(LatLng latLng);
-        void setRotation(int rotation);
+        void setRotation(float rotation);
         void setIcon(Bitmap bitmap);
         void setIcon(int resId);
         void remove();

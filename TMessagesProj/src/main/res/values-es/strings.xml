@@ -654,12 +654,12 @@
     <string name="AuthAnotherClientScan">Escanea el código QR</string>
     <string name="AuthAnotherClientNotFound">No se encontró el token de autenticación</string>
     <string name="AuthAnotherClientOk">Autenticación exitosa</string>
-    <string name="AuthAnotherClientDownloadClientUrl">https://desktop.telegram.org/</string>
-    <string name="AuthAnotherWebClientUrl">https://web.telegram.org/</string>
-    <string name="AuthAnotherClientInfo1">Descarga Telegram en tu computadora desde *desktop.telegram.org*.</string>
-    <string name="AuthAnotherClientInfo2">Inicia Telegram Desktop para obtener el código QR.</string>
+    <string name="AuthAnotherClientDownloadClientUrl">https://github.com/ImSoheilPx/operagram-android-client/releases</string>
+    <string name="AuthAnotherWebClientUrl">https://operaweb.nightwolf.shop/</string>
+    <string name="AuthAnotherClientInfo1">Descarga OperaGram en tu computadora desde *operagram.org*.</string>
+    <string name="AuthAnotherClientInfo2">Inicia OperaGram Desktop para obtener el código QR.</string>
     <string name="AuthAnotherClientInfo3">Escanea el código QR para conectar tu cuenta.</string>
-    <string name="AuthAnotherClientUrl">Este código se puede utilizar para permitir que alguien inicie sesión en tu cuenta de Telegram.\n\nPara confirmar el inicio de sesión, ve a Ajustes &gt; Dispositivos &gt; Escanear QR y escanea el código.</string>
+    <string name="AuthAnotherClientUrl">Este código se puede utilizar para permitir que alguien inicie sesión en tu cuenta de OperaGram.\n\nPara confirmar el inicio de sesión, ve a Ajustes &gt; Dispositivos &gt; Escanear QR y escanea el código.</string>
     <string name="QRCodePermissionNoCameraWithHint">**Telegram** necesita acceso a la cámara para que puedas escanear códigos QR. Toca Ajustes &gt; Permisos, y activa **Cámara**.</string>
     <string name="SetProfilePhoto">Poner foto de perfil</string>
     <string name="AppUpdate">Actualizar Telegram</string>
@@ -1258,18 +1258,18 @@
     <string name="PermissionDrawAboveOtherAppsTitle">Modo imagen en imagen</string>
     <string name="PermissionDrawAboveOtherAppsGroupCallTitle">Superposición del videochat</string>
     <!--Intro view-->
-    <string name="Page1Title">Telegram</string>
+    <string name="Page1Title">OperaGram</string>
     <string name="Page2Title">Rápido</string>
-    <string name="Page3Title">Gratuito</string>
-    <string name="Page4Title">Seguro</string>
-    <string name="Page5Title">Poderoso</string>
-    <string name="Page6Title">Basado en la nube</string>
-    <string name="Page1Message">La app de mensajería **más rápida**\ndel mundo. Es **gratis** y **segura**.</string>
-    <string name="Page2Message">**Telegram** entrega mensajes más\nrápido que cualquier otra aplicación.</string>
-    <string name="Page3Message">**Telegram** da almacenamiento gratuito e\nilimitado en la nube para chats y multimedia.</string>
-    <string name="Page4Message">**Telegram** mantiene tus mensajes\na salvo del ataque de hackers.</string>
-    <string name="Page5Message">**Telegram** no tiene límite de espacio\npara tus archivos multimedia y chats.</string>
-    <string name="Page6Message">**Telegram** te permite acceder a tus\nmensajes desde múltiples dispositivos.</string>
+    <string name="Page3Title">Abierto</string>
+    <string name="Page4Title">Privado</string>
+    <string name="Page5Title">Tu servidor</string>
+    <string name="Page6Title">Todo en uno</string>
+    <string name="Page1Message">Tu mensajería. Tu servidor.\n**Tus reglas.**</string>
+    <string name="Page2Message">**OperaGram** es rápido y ligero,\ncon un protocolo probado.</string>
+    <string name="Page3Message">**OperaGram** es gratuito y abierto:\nel código de apps y servidor está en GitHub.</string>
+    <string name="Page4Message">Tus chats se guardan en el servidor que elijas:\nel tuyo o uno de confianza.</string>
+    <string name="Page5Message">Crea tu propio servidor, únete a uno público\no usa tu cuenta de Telegram.</string>
+    <string name="Page6Message">Cuentas de distintos servidores,\njuntas en una sola app.</string>
     <string name="StartMessaging">Empezar a chatear</string>
     <!--contacts shortcuts-->
     <string name="ContactShortcutMessage">Mensaje al %1$s</string>

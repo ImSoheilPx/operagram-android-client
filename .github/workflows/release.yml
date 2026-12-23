@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag
         required: true
-        default: v0.2.0
+        default: v0.2.1
 permissions:
   contents: read
 concurrency:
@@ -109,4 +109,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Reduce background catalog traffic and make adding server emoji packs account-aware and retryable.'
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Update the Android platform and add server-aware maps, account badges, Stars and Premium improvements.'

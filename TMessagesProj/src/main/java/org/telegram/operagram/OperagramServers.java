@@ -5,13 +5,17 @@ import android.content.SharedPreferences;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import android.net.Uri;
 import android.text.TextUtils;
 
 import android.graphics.Bitmap;
 
 import org.telegram.messenger.ApplicationLoader;
+import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.FileLog;
+import org.telegram.messenger.LocaleController;
 import org.telegram.messenger.MessagesController;
+import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.tgnet.ConnectionsManager;
 
@@ -23,8 +27,11 @@ import java.io.FileOutputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class OperagramServers {
 
@@ -130,8 +137,8 @@ public class OperagramServers {
 
     public static List<OperagramServer> listServers() {
         List<OperagramServer> result = new ArrayList<>();
-        result.add(telegramServer());
         result.add(operagramServer());
+        result.add(telegramServer());
         return result;
     }
 
@@ -160,6 +167,7 @@ public class OperagramServers {
             FileLog.e(e);
             return;
         }
+        invalidateBrandNames();
         // Single choke point every addCustomServer/updateCustomServer/
         // removeCustomServer writes through, so notifying here (rather than
         // separately in each of those three) can never drift out of sync
@@ -190,6 +198,39 @@ public class OperagramServers {
         }
     }
 
+    // --- Email signup answer cache ---
+    //
+    // ServerSelectFragment asks a self-hosted server for help.getAppConfig
+    // `email_signup_enabled` before it opens the login screen. The last answer is
+    // kept per endpoint (host:port), so joining a known server opens the right
+    // login screen at once while a fresh answer is fetched in the background.
+
+    private static final String KEY_EMAIL_SIGNUP = "email_signup_";
+
+    private static String emailSignupKey(OperagramServer server) {
+        if (server == null || TextUtils.isEmpty(server.host)) {
+            return null;
+        }
+        return KEY_EMAIL_SIGNUP + server.host.toLowerCase(Locale.US) + ":" + server.port;
+    }
+
+    /** The server's last email_signup_enabled answer, or null if it never answered. */
+    public static Boolean getCachedEmailSignup(OperagramServer server) {
+        String key = emailSignupKey(server);
+        if (key == null) {
+            return null;
+        }
+        SharedPreferences prefs = getPrefs();
+        return prefs.contains(key) ? prefs.getBoolean(key, false) : null;
+    }
+
+    public static void setCachedEmailSignup(OperagramServer server, boolean enabled) {
+        String key = emailSignupKey(server);
+        if (key != null) {
+            getPrefs().edit().putBoolean(key, enabled).apply();
+        }
+    }
+
     // --- Account - server binding ---
 
     public static String getServerIdForAccount(int accountNum) {
@@ -199,6 +240,7 @@ public class OperagramServers {
     public static void setServerForAccount(String serverId, int accountNum) {
         if (getServerById(serverId) == null) throw new IllegalArgumentException("Unknown server");
         getPrefs().edit().putString(KEY_ACCOUNT_SERVER + accountNum, serverId).apply();
+        invalidateBrandNames();
     }
 
     public static OperagramServer getServerForAccount(int accountNum) {
@@ -221,6 +263,7 @@ public class OperagramServers {
      */
     public static void clearServerForAccount(int accountNum) {
         getPrefs().edit().remove(KEY_ACCOUNT_SERVER + accountNum).apply();
+        invalidateBrandNames();
     }
 
     /**
@@ -265,7 +308,7 @@ public class OperagramServers {
             return true;
         }
         MessagesController mc = MessagesController.getInstance(accountNum);
-        return !mc.premiumLocked || !mc.starsLocked;
+        return !mc.config.premiumLocked.get() || !mc.config.starsLocked.get();
     }
 
     /**
@@ -276,6 +319,148 @@ public class OperagramServers {
     public static boolean serverIsOfficialTelegram(int accountNum) {
         OperagramServer s = getServerForAccount(accountNum);
         return s != null && s.isTelegram;
+    }
+
+    /**
+     * The link host of an account's server ("t.me" for Telegram): its me_url_prefix, or the server's own host when
+     * the prefix is still Telegram's. A link on this host opens on that account (LaunchActivity routes it and parses
+     * it as a t.me link); a t.me link would ask for a Telegram account instead.
+     */
+    public static String linkHostForAccount(int accountNum) {
+        OperagramServer s = getServerForAccount(accountNum);
+        if (s == null || s.isTelegram) {
+            return "t.me";
+        }
+        String prefix = MessagesController.getInstance(accountNum).linkPrefix;
+        if (!TextUtils.isEmpty(prefix)) {
+            final String p = prefix.toLowerCase(Locale.US);
+            if (!p.equals("t.me") && !p.equals("telegram.me") && !p.equals("telegram.dog")) {
+                return prefix;
+            }
+        }
+        return !TextUtils.isEmpty(s.host) ? s.host : "t.me";
+    }
+
+    /**
+     * {@code url} with a t.me / telegram.me host moved to the account's own link host (see linkHostForAccount), so
+     * a bot or invoice link a self-hosted server hands out in Telegram's form opens on that server. Other links and
+     * Telegram accounts are left as they are.
+     */
+    public static String accountLinkUrl(int accountNum, String url) {
+        if (TextUtils.isEmpty(url) || serverIsOfficialTelegram(accountNum) || getServerForAccount(accountNum) == null) {
+            return url;
+        }
+        try {
+            final Uri uri = Uri.parse(url.trim());
+            final String host = uri.getHost();
+            if (host == null) {
+                return url;
+            }
+            final String h = host.toLowerCase(Locale.US);
+            if (!h.equals("t.me") && !h.equals("telegram.me") && !h.equals("telegram.dog")) {
+                return url;
+            }
+            return uri.buildUpon().scheme("https").encodedAuthority(linkHostForAccount(accountNum)).build().toString();
+        } catch (Exception e) {
+            return url;
+        }
+    }
+
+    /**
+     * OperaGram: whether theme pickers, wallpaper galleries and the built-in default background follow stock
+     * Telegram (official Telegram account) rather than OperaGram's grid default (any self-hosted server). An account
+     * with no stored server is Telegram when it is signed in (it predates server selection, see accountUsesTelegram);
+     * a fresh slot with no server yet gets OperaGram's default. {@code checkActivated=false} skips the UserConfig
+     * lookup (Theme's static init).
+     */
+    public static boolean usesTelegramThemeDefaults(int accountNum, boolean checkActivated) {
+        if (accountNum < 0 || accountNum >= UserConfig.MAX_ACCOUNT_COUNT) {
+            return false;
+        }
+        if (!hasServerForAccount(accountNum)) {
+            return checkActivated && UserConfig.getInstance(accountNum).isClientActivated();
+        }
+        return serverIsOfficialTelegram(accountNum);
+    }
+
+    // --- api_id / api_hash ---
+    //
+    // Our own Telegram api_id/api_hash go to official Telegram only. Any other
+    // server (ours or a third-party one) gets the public api_id/api_hash of
+    // upstream Telegram for Android, so a self-hosted server can't collect
+    // our credentials and reuse them. OperaGram servers don't check api_hash
+    // and report api_id 4 as an Android client.
+    static final int SELF_HOSTED_API_ID = 4;
+    static final String SELF_HOSTED_API_HASH = "014b35b6184100b085b0d0572f9b5103";
+
+    /**
+     * Whether the account talks to official Telegram. An account with no
+     * stored server predates server selection and runs on tgnet's built-in
+     * Telegram data centers; an account whose stored server no longer exists
+     * keeps the custom server's config, so it is not Telegram.
+     */
+    public static boolean accountUsesTelegram(int accountNum) {
+        if (!hasServerForAccount(accountNum)) {
+            return true;
+        }
+        OperagramServer s = getServerForAccount(accountNum);
+        return s != null && s.isTelegram;
+    }
+
+    // --- Proxies ---
+    //
+    // An MTProto proxy (any proxy with a secret: MTProto and web proxies) forwards by
+    // dc_id to Telegram's data centers, so it can only carry an account on official
+    // Telegram: through it, an account on any other server would hand that server's
+    // auth key to Telegram and never connect. Such an account connects directly
+    // instead. A SOCKS5 proxy only forwards TCP to the account's own server and
+    // stays for every account. ConnectionsManager applies this per account; native
+    // tgnet repeats it for a single-server (locked) instance.
+
+    /**
+     * Whether the account may use an MTProto proxy. A signed-in account with no
+     * stored server predates server selection and is on Telegram (see
+     * accountUsesTelegram). A free slot gets no MTProto proxy: its server is picked
+     * in ServerSelectFragment before login, and applyServerToAccount re-applies the
+     * proxy then.
+     */
+    public static boolean mtprotoProxyAllowed(int accountNum) {
+        if (accountNum < 0 || accountNum >= UserConfig.MAX_ACCOUNT_COUNT) {
+            return false;
+        }
+        if (!hasServerForAccount(accountNum)) {
+            return UserConfig.getInstance(accountNum).isClientActivated();
+        }
+        OperagramServer s = getServerForAccount(accountNum);
+        return s != null && s.isTelegram;
+    }
+
+    /**
+     * An account that may check an MTProto proxy (ping through it), preferring a
+     * signed-in one; -1 if no account may use it.
+     */
+    public static int mtprotoProxyCheckAccount() {
+        int fallback = -1;
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (!mtprotoProxyAllowed(a)) {
+                continue;
+            }
+            if (UserConfig.getInstance(a).isClientActivated()) {
+                return a;
+            }
+            if (fallback < 0) {
+                fallback = a;
+            }
+        }
+        return fallback;
+    }
+
+    public static int apiIdForAccount(int accountNum) {
+        return accountUsesTelegram(accountNum) ? BuildVars.APP_ID : SELF_HOSTED_API_ID;
+    }
+
+    public static String apiHashForAccount(int accountNum) {
+        return accountUsesTelegram(accountNum) ? BuildVars.APP_HASH : SELF_HOSTED_API_HASH;
     }
 
     /**
@@ -359,7 +544,12 @@ public class OperagramServers {
                 mainDc,
                 key,
                 fingerprint,
-                resetKeys);
+                resetKeys,
+                server.isTelegram ? BuildVars.APP_ID : SELF_HOSTED_API_ID);
+        // native applyServerConfig has lifted the hold (a fresh slot connects to nobody before this).
+        ConnectionsManager.networkReleased(accountNum);
+        // The account's server decides whether it may use an MTProto proxy (see mtprotoProxyAllowed).
+        ConnectionsManager.applyProxySettingsToAccount(accountNum);
     }
 
     /**
@@ -371,6 +561,20 @@ public class OperagramServers {
         OperagramServer server = getServerForAccount(accountNum);
         if (server != null) {
             applyServerToAccount(server, accountNum, false);
+        }
+    }
+
+    /**
+     * After a logout: the slot is signed out and its server forgotten (clearServerForAccount), so,
+     * like a fresh install, it connects to nobody until a server is picked again. Call it only once
+     * auth.logOut is done, a held slot sends nothing.
+     */
+    public static void holdNetworkIfNoServer(int accountNum) {
+        if (accountNum < 0 || accountNum >= UserConfig.MAX_ACCOUNT_COUNT) {
+            return;
+        }
+        if (!hasServerForAccount(accountNum) && !UserConfig.getInstance(accountNum).isClientActivated()) {
+            ConnectionsManager.setNetworkHeld(accountNum, true);
         }
     }
 
@@ -422,6 +626,25 @@ public class OperagramServers {
      * selected account when it matches. Returns the account index, or -1 if none.
      * Mirrors the desktop OperagramHostForUrl / OperagramAccountHost.
      */
+    /**
+     * True for a path on the server's link host that is one of the server's own web pages
+     * (terms, crypto checkout, built-in mini apps), not a username or invite link. None of
+     * these can be a username: they are shorter than the minimum or reserved by the server,
+     * which routes them ahead of usernames.
+     */
+    public static boolean isServerWebPagePath(String path) {
+        if (TextUtils.isEmpty(path)) {
+            return false;
+        }
+        String p = path.toLowerCase(Locale.US);
+        while (p.startsWith("/")) {
+            p = p.substring(1);
+        }
+        final int slash = p.indexOf('/');
+        final String first = slash >= 0 ? p.substring(0, slash) : p;
+        return "tos".equals(first) || "pay".equals(first) || "miniapps".equals(first);
+    }
+
     public static int findOperagramAccountForHost(String host) {
         if (TextUtils.isEmpty(host)) {
             return -1;
@@ -482,6 +705,426 @@ public class OperagramServers {
     public static String serverNameForAccount(int accountNum) {
         OperagramServer s = getServerForAccount(accountNum);
         return (s != null) ? s.name : null;
+    }
+
+    // --- Server branding of the app's strings ---
+    //
+    // On an account that is not on official Telegram (see accountUsesTelegram), every
+    // "Telegram" in the app's strings names the account's server instead: "Telegram Business"
+    // -> "OperaGram Business", "mini apps on Telegram" -> "mini apps on OperaGram". This is the
+    // rule the server applies to the language packs it serves (operagram-server
+    // internal/app/langpack/brand_rules.{go,json}) and the web client applies to its own
+    // strings (src/lib/operagram/brandText.ts):
+    //   - the word in every script the packs use (BRAND_WORD, the server's brandWordRE);
+    //   - not in links, link targets or hosts: telegram.org/..., t.me/..., tg://...,
+    //     core.telegram.org, translations.telegram.org, sms@telegram.org stay exactly as written
+    //     (the server moves some of them to its own site when it fills its packs; the client
+    //     does not know that site, so it leaves them alone, as the web client does);
+    //   - not in a value that is a technical id ("org.telegram.messenger");
+    //   - not in the keys whose "Telegram" really means Telegram the company
+    //     (BRAND_KEEP_KEYS = brand_rules.json keep_keys.android).
+    // LocaleController runs every template it hands out (getString, formatString,
+    // formatSpannable, getPluralString, formatPluralString*) through brandAppText for
+    // UserConfig.selectedAccount, so no call site changes; templates are branded before
+    // formatting, so arguments (user names, chat titles) are never touched. Strings from the
+    // server's own pack arrive already branded: they no longer contain the word, except in the
+    // keys and links kept on purpose, which this rule keeps too, so nothing is branded twice.
+    // Telegram accounts always get the stock strings.
+
+    /** android-pack keys whose "Telegram" means Telegram itself (brand_rules.json keep_keys.android). */
+    private static final String[] BRAND_KEEP_KEYS = {
+        "CocoonFeature2Text",   // Cocoon claim about Telegram's own translation costs
+        "PsaInfo_psa",          // PSA from the CEO of Telegram, the company
+        "PsaMessageInfo_psa",   // PSA from the CEO of Telegram, the company
+        "Page5Message",         // intro slide "Your Server": "... or use your Telegram account"
+    };
+    private static volatile int[] brandKeepRes;
+
+    // The product name in every script the packs use (the server's brandWordRE):
+    // telegram | телеграм* | تيليجرام | تلگرام | 텔레그램 | טלגרם
+    private static final Pattern BRAND_WORD = Pattern.compile(
+        "telegram|\u0442\u0435\u043b\u0435\u0433\u0440\u0430\u043c\\p{L}*|\u062a\u064a\u0644\u064a\u062c\u0631\u0627\u0645|\u062a\u0644\u06af\u0631\u0627\u0645|\ud154\ub808\uadf8\ub7a8|\u05d8\u05dc\u05d2\u05e8\u05dd",
+        Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    // Spans the word is never replaced in (the server's urlSpanRE, domainSpanRE, markdownTargetRE,
+    // bracePlaceholdRE) and a value that is a runtime identifier (technicalIDRE).
+    private static final Pattern URL_SPAN = Pattern.compile("\\b(?:https?|tg)://[^\\s\"'<>\\]\\)]*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern DOMAIN_SPAN = Pattern.compile("\\b(?:[a-z0-9-]+\\.)+(?:org|com|me|dog|net|io)\\b(?:/[^\\s\"'<>\\]\\)]*)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern MARKDOWN_TARGET = Pattern.compile("\\]\\([^)]*\\)");
+    private static final Pattern BRACE_PLACEHOLDER = Pattern.compile("\\{[A-Za-z0-9_]+\\}");
+    private static final Pattern TECHNICAL_ID = Pattern.compile("^[A-Za-z0-9-]+(?:[._][A-Za-z0-9-]+)+$");
+
+    // Per account slot: the brand ("" = stock strings), null = not computed yet. Replaced on every
+    // change of the account -> server binding, the custom server list or a built-in server's name.
+    private static volatile String[] brandNames = new String[UserConfig.MAX_ACCOUNT_COUNT];
+
+    private static void invalidateBrandNames() {
+        brandNames = new String[UserConfig.MAX_ACCOUNT_COUNT];
+    }
+
+    /**
+     * The name the account's strings use instead of "Telegram": its server's name, or null when
+     * the account keeps the stock strings (official Telegram, a slot out of range, or a server
+     * whose own name contains the word, where replacing it would brand the text twice).
+     */
+    public static String brandNameForAccount(int accountNum) {
+        if (accountNum < 0 || accountNum >= UserConfig.MAX_ACCOUNT_COUNT) {
+            return null;
+        }
+        final String[] cache = brandNames;
+        String name = cache[accountNum];
+        if (name == null) {
+            name = computeBrandName(accountNum);
+            cache[accountNum] = name;
+        }
+        return name.isEmpty() ? null : name;
+    }
+
+    private static String computeBrandName(int accountNum) {
+        if (accountUsesTelegram(accountNum)) {
+            return "";
+        }
+        String name = serverNameForAccount(accountNum);
+        if (name != null) {
+            name = name.trim();
+        }
+        if (TextUtils.isEmpty(name)) {
+            // Straight from the resources: this runs inside LocaleController's string lookup.
+            name = ApplicationLoader.applicationContext.getString(R.string.AppName);
+        }
+        if (TextUtils.isEmpty(name) || mayMentionBrand(name)) {
+            return "";
+        }
+        // Branded text is spliced into String.format templates: a '%' in a server name must not
+        // become a format specifier.
+        return name.replace('%', '\uff05');
+    }
+
+    /** Whether the account's paid products and strings carry its server's name instead of "Telegram". */
+    public static boolean brandsPaidProducts(int accountNum) {
+        return brandNameForAccount(accountNum) != null;
+    }
+
+    /** "Telegram Premium" (localized) on Telegram, else "<server> Premium". */
+    public static String premiumName(int accountNum) {
+        final String label = LocaleController.getInstance().operagramPaidProductLabels()[0];
+        final String brand = brandNameForAccount(accountNum);
+        return brand != null ? brandedLabel(label, brand, "Premium") : label;
+    }
+
+    /** "Telegram Stars" (localized) on Telegram, else "<server> Stars". */
+    public static String starsName(int accountNum) {
+        final String label = LocaleController.getInstance().operagramPaidProductLabels()[1];
+        final String brand = brandNameForAccount(accountNum);
+        return brand != null ? brandedLabel(label, brand, "Stars") : label;
+    }
+
+    /**
+     * LocaleController's hook: one string template of the given key / string resource, branded
+     * with {@code brand} (from {@link #brandNameForAccount}, non-null). {@code productLabels} is
+     * the current language's unbranded {TelegramPremium, TelegramStars} labels: a template that
+     * is exactly one of them, in a language that translates "Telegram" away, still becomes
+     * "<server> Premium" / "<server> Stars". Returns {@code value} itself when nothing changes.
+     */
+    public static String brandAppText(String brand, String key, int res, String value, String[] productLabels) {
+        if (brand == null || value == null || value.isEmpty()) {
+            return value;
+        }
+        if (!mayMentionBrand(value)) {
+            if (productLabels != null) {
+                if (value.equals(productLabels[0]) && isProductLabel(value)) {
+                    return brand + " Premium";
+                }
+                if (value.equals(productLabels[1]) && isProductLabel(value)) {
+                    return brand + " Stars";
+                }
+            }
+            return value;
+        }
+        if (isBrandKeepKey(key, res) || TECHNICAL_ID.matcher(value).matches()) {
+            return value;
+        }
+        return replaceBrandWord(value, brand);
+    }
+
+    /** Cheap pre-check for {@link #BRAND_WORD}: whether the text can contain the product name at all. */
+    static boolean mayMentionBrand(String s) {
+        for (int i = 0, n = s.length(); i < n; i++) {
+            switch (s.charAt(i)) {
+                case 'T':
+                case 't':
+                    if (s.regionMatches(true, i, "telegram", 0, 8)) return true;
+                    break;
+                case '\u0422':
+                case '\u0442':
+                    if (s.regionMatches(true, i, "\u0442\u0435\u043b\u0435\u0433\u0440\u0430\u043c", 0, 8)) return true;
+                    break;
+                case '\u062a':
+                    if (s.startsWith("\u062a\u064a\u0644\u064a\u062c\u0631\u0627\u0645", i) || s.startsWith("\u062a\u0644\u06af\u0631\u0627\u0645", i)) return true;
+                    break;
+                case '\ud154':
+                    if (s.startsWith("\ud154\ub808\uadf8\ub7a8", i)) return true;
+                    break;
+                case '\u05d8':
+                    if (s.startsWith("\u05d8\u05dc\u05d2\u05e8\u05dd", i)) return true;
+                    break;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isBrandKeepKey(String key, int res) {
+        if (key != null) {
+            for (String keep : BRAND_KEEP_KEYS) {
+                if (keep.equals(key)) {
+                    return true;
+                }
+            }
+        }
+        if (res != 0) {
+            int[] ids = brandKeepRes;
+            if (ids == null) {
+                ids = new int[BRAND_KEEP_KEYS.length];
+                final Context context = ApplicationLoader.applicationContext;
+                for (int i = 0; i < ids.length; i++) {
+                    try {
+                        ids[i] = context.getResources().getIdentifier(BRAND_KEEP_KEYS[i], "string", context.getPackageName());
+                    } catch (Exception ignore) {
+                    }
+                }
+                brandKeepRes = ids;
+            }
+            for (int id : ids) {
+                if (id != 0 && id == res) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Every product name in {@code value} outside links, link targets and placeholders -> {@code brand}. */
+    private static String replaceBrandWord(String value, String brand) {
+        ArrayList<int[]> spans = null;
+        spans = addSpans(spans, URL_SPAN, value);
+        spans = addSpans(spans, DOMAIN_SPAN, value);
+        spans = addSpans(spans, MARKDOWN_TARGET, value);
+        spans = addSpans(spans, BRACE_PLACEHOLDER, value);
+        final Matcher m = BRAND_WORD.matcher(value);
+        StringBuilder sb = null;
+        int last = 0;
+        while (m.find()) {
+            if (overlaps(spans, m.start(), m.end())) {
+                continue;
+            }
+            if (sb == null) {
+                sb = new StringBuilder(value.length() + 16);
+            }
+            sb.append(value, last, m.start()).append(brand);
+            last = m.end();
+        }
+        if (sb == null) {
+            return value;
+        }
+        sb.append(value, last, value.length());
+        return sb.toString();
+    }
+
+    private static ArrayList<int[]> addSpans(ArrayList<int[]> spans, Pattern pattern, String value) {
+        final Matcher m = pattern.matcher(value);
+        while (m.find()) {
+            if (spans == null) {
+                spans = new ArrayList<>();
+            }
+            spans.add(new int[] { m.start(), m.end() });
+        }
+        return spans;
+    }
+
+    private static boolean overlaps(ArrayList<int[]> spans, int start, int end) {
+        if (spans != null) {
+            for (int[] span : spans) {
+                if (start < span[1] && span[0] < end) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // A label that translates "Telegram" away ("Premium-Abo") is matched only as a whole
+    // string, and only if it is more than one word, so a plain "Premium" label in some
+    // language never turns every other "Premium" string into "<server> Premium".
+    private static boolean isProductLabel(String label) {
+        return label != null && label.trim().indexOf(' ') > 0;
+    }
+
+    private static String brandedLabel(String localizedLabel, String brand, String product) {
+        if (localizedLabel != null && mayMentionBrand(localizedLabel)) {
+            return replaceBrandWord(localizedLabel, brand);
+        }
+        return brand + " " + product;
+    }
+
+    // --- Upload size in the Premium texts ---
+    //
+    // "4Gb Upload Size", "Increased upload size from 2Gb to 4Gb per document" and the server
+    // pack's "4 GB per each document" are text, not numbers from the app config: they carry
+    // Telegram's 2 GB / 4 GB. On a non-Telegram account they are rewritten to the server's
+    // upload_max_fileparts_default / _premium (512 KB parts), e.g. 512 / 2048 -> 256 MB / 1 GB.
+
+    private static final Pattern SIZE_TOKEN = Pattern.compile("(\\d+)(\\s?)(GB|MB|\u0413\u0411|\u041c\u0411)(?![\\p{L}])", Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+
+    public static String withServerUploadSizes(int accountNum, String text) {
+        if (TextUtils.isEmpty(text) || !brandsPaidProducts(accountNum)) {
+            return text;
+        }
+        final MessagesController controller = MessagesController.getInstance(accountNum);
+        final int defaultParts = controller.config.uploadMaxFileParts.get();
+        final int premiumParts = controller.config.uploadMaxFilePartsPremium.get();
+        if (defaultParts <= 0 || premiumParts <= 0) {
+            return text;
+        }
+        final long defaultBytes = defaultParts * 512L * 1024L;
+        final long premiumBytes = premiumParts * 512L * 1024L;
+        final long gb = 1024L * 1024L * 1024L;
+        boolean stock = false;
+        Matcher m = SIZE_TOKEN.matcher(text);
+        while (m.find()) {
+            final long bytes = sizeTokenBytes(m);
+            if (sameSize(bytes, premiumBytes)) {
+                return text; // already the server's own figure (its pack filled it)
+            }
+            if (bytes == 4 * gb) {
+                stock = true;
+            }
+        }
+        if (!stock) {
+            return text;
+        }
+        final StringBuilder sb = new StringBuilder(text.length() + 8);
+        int last = 0;
+        m = SIZE_TOKEN.matcher(text);
+        while (m.find()) {
+            final long bytes = sizeTokenBytes(m);
+            final String replacement = bytes == 4 * gb ? uploadSizeText(premiumBytes) : bytes == 2 * gb ? uploadSizeText(defaultBytes) : null;
+            if (replacement == null) {
+                continue;
+            }
+            sb.append(text, last, m.start()).append(replacement);
+            last = m.end();
+        }
+        sb.append(text, last, text.length());
+        return sb.toString();
+    }
+
+    private static long sizeTokenBytes(Matcher m) {
+        long n;
+        try {
+            n = Long.parseLong(m.group(1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+        final char unit = Character.toUpperCase(m.group(3).charAt(0));
+        return n * (unit == 'G' || unit == '\u0413' ? 1024L * 1024L * 1024L : 1024L * 1024L);
+    }
+
+    private static boolean sameSize(long a, long b) {
+        return a > 0 && b > 0 && Math.abs(a - b) <= b / 20;
+    }
+
+    /** 1 GB for 2048 parts, 2 GB for Telegram's 4000, 256 MB for 512. */
+    private static String uploadSizeText(long bytes) {
+        final long mb = bytes / (1024L * 1024L);
+        if (mb >= 1000) {
+            if (mb % 1024 == 0) {
+                return (mb / 1024) + " GB";
+            }
+            if (mb % 1000 == 0) {
+                return (mb / 1000) + " GB";
+            }
+            return String.format(Locale.US, "%.1f GB", mb / 1024f);
+        }
+        return mb + " MB";
+    }
+
+    // --- Terms links ---
+    //
+    // The app opens telegram.org/tos (Premium, Stars, mini apps, creator rewards). On a
+    // non-Telegram account the server's own terms open instead: the app config keys
+    // stars_tos_url / premium_tos_url (full URLs), tos_url as the general fallback; without
+    // them, the server's website when the client knows it (its language pack moved the
+    // telegram.org links there), else nothing opens (null; Browser.openUrl ignores null).
+
+    public static final int TERMS_GENERAL = 0;
+    public static final int TERMS_STARS = 1;
+    public static final int TERMS_PREMIUM = 2;
+
+    /** {@link #termsUrl(int, String)} with the kind read from the stock link (.../tos/stars... is Stars). */
+    public static String termsUrl(String stockUrl) {
+        final boolean stars = stockUrl != null && stockUrl.toLowerCase(Locale.US).contains("/tos/stars");
+        return termsUrl(stars ? TERMS_STARS : TERMS_GENERAL, stockUrl);
+    }
+
+    /**
+     * The terms link to open for the selected account: {@code stockUrl} on Telegram, else the
+     * server's own page, or null when the server has none the client knows of.
+     */
+    public static String termsUrl(int kind, String stockUrl) {
+        final int account = UserConfig.selectedAccount;
+        if (!brandsPaidProducts(account)) {
+            return stockUrl;
+        }
+        final MessagesController controller = MessagesController.getInstance(account);
+        String url = kind == TERMS_STARS ? controller.config.starsTosUrl.get()
+                : kind == TERMS_PREMIUM ? controller.config.premiumTosUrl.get() : null;
+        if (isWebUrl(url)) {
+            return url.trim();
+        }
+        final String stockSite = serverSiteBase(stockUrl);
+        final String site = stockSite != null ? stockSite : serverSiteBase(LocaleController.getString(R.string.TermsOfServiceUrl));
+        if (site != null && kind == TERMS_STARS) {
+            return site + "/tos/stars";
+        }
+        url = controller.config.tosUrl.get();
+        if (isWebUrl(url)) {
+            return url.trim();
+        }
+        if (stockSite != null) {
+            return stockUrl; // the server's pack already points this link at its own site
+        }
+        return site != null ? site + "/tos" : null;
+    }
+
+    private static boolean isWebUrl(String url) {
+        if (TextUtils.isEmpty(url)) {
+            return false;
+        }
+        final String lower = url.trim().toLowerCase(Locale.US);
+        return lower.startsWith("https://") || lower.startsWith("http://");
+    }
+
+    /**
+     * scheme://host of a web link that is not Telegram's (a telegram.org link the server's
+     * language pack moved to its own website), else null.
+     */
+    private static String serverSiteBase(String url) {
+        if (!isWebUrl(url)) {
+            return null;
+        }
+        try {
+            final Uri uri = Uri.parse(url.trim());
+            final String host = uri.getHost();
+            if (TextUtils.isEmpty(host)) {
+                return null;
+            }
+            final String h = host.toLowerCase(Locale.US);
+            if (h.equals("telegram.org") || h.endsWith(".telegram.org") || h.equals("t.me") || h.equals("telegram.me")) {
+                return null;
+            }
+            return uri.getScheme() + "://" + uri.getEncodedAuthority();
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     // --- Account limits (mirrors desktop: premium cap is Telegram-only) ---
@@ -880,6 +1523,7 @@ public class OperagramServers {
         } catch (Exception e) {
             FileLog.e(e);
         }
+        invalidateBrandNames();
     }
 
     // Overlays the stored identity onto a freshly built built-in server.

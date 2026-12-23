@@ -25,6 +25,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.operagram.AnonymousNumbers;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLObject;
 import org.telegram.tgnet.TLRPC;
@@ -56,27 +57,27 @@ public class BoostRepository {
     }
 
     public static long giveawayAddPeersMax() {
-        return MessagesController.getInstance(UserConfig.selectedAccount).giveawayAddPeersMax;
+        return MessagesController.getInstance(UserConfig.selectedAccount).config.giveawayAddPeersMax.get();
     }
 
     public static long giveawayPeriodMax() {
-        return MessagesController.getInstance(UserConfig.selectedAccount).giveawayPeriodMax;
+        return MessagesController.getInstance(UserConfig.selectedAccount).config.giveawayPeriodMax.get();
     }
 
     public static long giveawayCountriesMax() {
-        return MessagesController.getInstance(UserConfig.selectedAccount).giveawayCountriesMax;
+        return MessagesController.getInstance(UserConfig.selectedAccount).config.giveawayCountriesMax.get();
     }
 
     public static int giveawayBoostsPerPremium() {
-        return (int) MessagesController.getInstance(UserConfig.selectedAccount).giveawayBoostsPerPremium;
+        return (int) MessagesController.getInstance(UserConfig.selectedAccount).config.giveawayBoostsPerPremium.get();
     }
 
     public static boolean isMultiBoostsAvailable() {
-        return MessagesController.getInstance(UserConfig.selectedAccount).boostsPerSentGift > 0;
+        return MessagesController.getInstance(UserConfig.selectedAccount).config.boostsPerSentGift.get() > 0;
     }
 
     public static int boostsPerSentGift() {
-        return (int) MessagesController.getInstance(UserConfig.selectedAccount).boostsPerSentGift;
+        return (int) MessagesController.getInstance(UserConfig.selectedAccount).config.boostsPerSentGift.get();
     }
 
     public static void loadParticipantsCount(Utilities.Callback<HashMap<Long, Integer>> callback) {
@@ -532,10 +533,15 @@ public class BoostRepository {
                 for (int i = 0; i < help_countriesList.countries.size(); i++) {
                     TLRPC.TL_help_country country = help_countriesList.countries.get(i);
                     final boolean isFragment = country.iso2.equalsIgnoreCase("FT");
+                    final boolean isAnonymousNumbers = AnonymousNumbers.isCountry(country.iso2);
+                    if (isAnonymousNumbers) {
+                        // OperaGram +0: the server's default_name, not a localized name.
+                        country.name = country.default_name = AnonymousNumbers.name(country.default_name);
+                    }
                     if (country.name != null) {
                         country.default_name = country.name;
                     }
-                    if (country.hidden && !isFragment) {
+                    if (country.hidden && !isFragment && !isAnonymousNumbers) {
                         continue;
                     }
                     if (isFragment) {
@@ -581,10 +587,15 @@ public class BoostRepository {
 
                 for (int i = 0; i < help_countriesList.countries.size(); i++) {
                     TLRPC.TL_help_country country = help_countriesList.countries.get(i);
+                    final boolean isAnonymousNumbers = AnonymousNumbers.isCountry(country.iso2);
+                    if (isAnonymousNumbers) {
+                        // OperaGram +0: listed for giveaways too, under the server's default_name.
+                        country.name = country.default_name = AnonymousNumbers.name(country.default_name);
+                    }
                     if (country.name != null) {
                         country.default_name = country.name;
                     }
-                    if (country.hidden) {
+                    if (country.hidden && !isAnonymousNumbers) {
                         continue;
                     }
                     if (country.iso2.equalsIgnoreCase("FT")) {

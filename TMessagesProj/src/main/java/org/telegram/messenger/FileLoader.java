@@ -1451,23 +1451,37 @@ public class FileLoader extends BaseController {
                 return new File(path);
             }
         }
-        String plainName = getAttachFileName(attach, ext);
-        File plainFile = new File(dir, plainName);
-        // OperagramServers: downloads of remote photo/video-size FileLocations are saved under the
-        // server-scoped name (FileLoader.scopedFileLocationName, see loadFileInternal) while
-        // getAttachFileName only knows the plain volume_local name -- so save-to-gallery and
-        // getPathToMessage lookups miss files that are actually on disk. When the DB has no entry
-        // and the plain name is absent, fall back to the scoped name the download was keyed by.
-        if (!plainFile.exists() && scopedLocation != null) {
-            String scopedName = scopedFileLocationName(scopedLocation, ext, UserConfig.selectedAccount);
-            if (!TextUtils.isEmpty(scopedName) && !scopedName.equals(plainName)) {
-                File scopedFile = new File(dir, scopedName);
-                if (scopedFile.exists()) {
-                    return scopedFile;
-                }
+        if (scopedLocation != null) {
+            File scoped = getScopedFileLocationFile(dir, scopedLocation, ext);
+            if (scoped != null) {
+                return scoped;
             }
         }
-        return plainFile;
+        return new File(dir, getAttachFileName(attach, ext));
+    }
+
+    /**
+     * OperaGram: on a self-hosted server every FileLocation download (avatars first of all) is
+     * stored under the server-scoped name (scopedFileLocationName), so the plain
+     * "volume_local.jpg" path never exists there. Callers that only check the disk -- e.g. the
+     * message notifications' sender/chat avatar -- found nothing and showed no avatar. Returns the
+     * scoped file, or the plain one when only that exists (an older file); null when the account
+     * is on Telegram (no scope), so the original path is used unchanged.
+     */
+    private File getScopedFileLocationFile(File dir, TLRPC.FileLocation location, String ext) {
+        String plainName = getAttachFileName(location, ext);
+        String scopedName = scopedFileLocationName(location, ext, currentAccount);
+        if (TextUtils.isEmpty(scopedName) || scopedName.equals(plainName)) {
+            return null;
+        }
+        File scoped = new File(dir, scopedName);
+        if (!scoped.exists()) {
+            File plain = new File(dir, plainName);
+            if (plain.exists()) {
+                return plain;
+            }
+        }
+        return scoped;
     }
 
     public FilePathDatabase getFileDatabase() {
@@ -1963,11 +1977,11 @@ public class FileLoader extends BaseController {
     public static boolean checkUploadFileSize(int currentAccount, long length) {
         boolean premium = AccountInstance.getInstance(currentAccount).getUserConfig().isPremium();
         MessagesController messagesController = MessagesController.getInstance(currentAccount);
-        long maxSize = messagesController.uploadMaxFileParts > 0
-                ? messagesController.uploadMaxFileParts * 512L * 1024L
+        long maxSize = messagesController.config.uploadMaxFileParts.get() > 0
+                ? messagesController.config.uploadMaxFileParts.get() * 512L * 1024L
                 : DEFAULT_MAX_FILE_SIZE;
-        long maxSizePremium = messagesController.uploadMaxFilePartsPremium > 0
-                ? messagesController.uploadMaxFilePartsPremium * 512L * 1024L
+        long maxSizePremium = messagesController.config.uploadMaxFilePartsPremium.get() > 0
+                ? messagesController.config.uploadMaxFilePartsPremium.get() * 512L * 1024L
                 : DEFAULT_MAX_FILE_SIZE_PREMIUM;
         if (length < maxSize || (length < maxSizePremium && premium)) {
             return true;

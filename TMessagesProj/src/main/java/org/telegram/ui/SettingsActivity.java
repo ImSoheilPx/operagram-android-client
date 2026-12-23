@@ -85,12 +85,12 @@ import org.telegram.utils.glass.BaseFragmentSimpleGlass;
 import org.telegram.ui.Cells.TextCell;
 import org.telegram.ui.Wallet.GramWallet;
 import org.telegram.ui.Wallet.WalletActivity;
-import org.telegram.utils.settings.SharedSettings;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.browser.Browser;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
+import org.telegram.tgnet.tl.TL_stars;
 import org.telegram.ui.ActionBar.ActionBar;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.ActionBarMenuItem;
@@ -111,12 +111,11 @@ import org.telegram.ui.Components.FloatingDebug.FloatingDebugController;
 import org.telegram.ui.Components.HintsController;
 import org.telegram.ui.Components.IconBackgroundColors;
 import org.telegram.ui.Components.ImageUpdater;
-import org.telegram.ui.Components.InstantCameraView;
 import org.telegram.ui.Components.ItemOptions;
 import org.telegram.ui.Components.LayoutHelper;
 import org.telegram.ui.Components.LinkSpanDrawable;
 import org.telegram.ui.Components.Paint.PersistColorPalette;
-import org.telegram.ui.Components.Premium.boosts.UserSelectorBottomSheet;
+import org.telegram.ui.Gifts.GiftRecipientSheet;
 import org.telegram.ui.Components.ProfileGooeyView;
 import org.telegram.ui.Components.RadialProgressView;
 import org.telegram.ui.Components.RecyclerListView;
@@ -208,7 +207,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             observersGroup = null;
         }
 
-        observersGroup = NotificationCenter.getGlobalInstance()
+        observersGroup = getNotificationCenter()
             .createObserversGroup(this)
             .add(NotificationCenter.updateInterfaces)
             .add(NotificationCenter.starBalanceUpdated)
@@ -530,7 +529,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         titleView.setText(UserObject.getUserName(user));
         final StringBuilder sb = new StringBuilder();
         if (user != null) {
-            sb.append(PhoneFormat.getInstance().format("+" + user.phone));
+            sb.append(getMessagesController().formatOwnPhone(user));
         }
         final String username = UserObject.getPublicUsername(user);
         if (username != null) {
@@ -747,7 +746,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 getString(R.string.GraceSuggestionMessage),
                 null, null,
                 getString(R.string.GraceSuggestionButton), v -> {
-                    Browser.openUrl(getContext(), getMessagesController().premiumManageSubscriptionUrl);
+                    Browser.openUrl(getContext(), getMessagesController().config.premiumManageSubscriptionUrl.get());
                     getMessagesController().removeSuggestion(0, "PREMIUM_GRACE");
                 }
             ));
@@ -839,11 +838,10 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             long balance = c.getBalance().amount;
             items.add(SettingCell.Factory.of(12, 0xFFEFA612, 0xFFE77512, R.drawable.settings_stars, getString(R.string.TelegramStars), null, c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : ""));
         }
-        StarsController.getInstance(currentAccount, true).getBalance();
-        if (serverPremium && (ApplicationLoader.isBetaBuild() || ApplicationLoader.isStandaloneBuild() || ApplicationLoader.isHuaweiStoreBuild() || (StarsController.getInstance(currentAccount, true).balanceAvailable() && (StarsController.getInstance(currentAccount, true).hasTransactions() || StarsController.getInstance(currentAccount, true).getBalance().positive())))) {
-            final StarsController c = StarsController.getTonInstance(currentAccount);
-            final long balance = c.getBalance().amount;
-            items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, c.balanceAvailable() && balance > 0 ? StarsIntroActivity.formatStarsAmount(c.getBalance(), 0.85f, ' ') : ""));
+        final StarsController tonEarnings = StarsController.getTonInstance(currentAccount);
+        final TL_stars.StarsAmount tonBalance = tonEarnings.getBalance();
+        if (serverPremium && tonEarnings.balanceAvailable() && tonBalance.positive()) {
+            items.add(SettingCell.Factory.of(13, 0xFF1BA4ED, 0xFF1488E1, R.drawable.filled_gram_earnings, getString(R.string.GramEarnings), null, StarsIntroActivity.formatStarsAmount(tonBalance, 0.85f, ' ')));
         }
 
         if (serverPremium && !getMessagesController().premiumFeaturesBlocked()) {
@@ -867,14 +865,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             items.add(SettingCell.Factory.of(19, 0xFF55CA47, 0xFF27B434, R.drawable.settings_policy, getString(R.string.PrivacyPolicy)));
         }
         items.add(SettingCell.Factory.of(30, 0xFF6E7B86, 0xFF55606A, R.drawable.github_logo, "OperaGram"));
-
-        if (SharedSettings.experimentalSettingsAllowed.get()) {
-            items.add(UItem.asShadow(null));
-            items.add(UItem.asHeader(getString(R.string.SettingsExperimental)));
-            items.add(SettingCell.Factory.of(24, 0xFFF45255, 0xFFDF3955, 0, getString(R.string.RoundVideoSettings)));
-            items.add(SettingCell.Factory.of(26, 0xFF55CA47, 0xFF27B434, 0, getString(R.string.AudioRecorderSettings)));
-            items.add(SettingCell.Factory.of(27, 0xFF3D8BEB, 0xFF2A6FD9, 0, getString(R.string.HeaderSettings)));
-        }
 
         if (BuildVars.LOGS_ENABLED || BuildVars.DEBUG_PRIVATE_VERSION) {
             items.add(UItem.asShadow(null));
@@ -987,7 +977,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 presentSettingFragment(new PremiumPreviewFragment(PremiumPreviewFragment.FEATURES_BUSINESS, "settings"));
                 break;
             case 16:
-                UserSelectorBottomSheet.open(0, BirthdayController.getInstance(UserConfig.selectedAccount).getState());
+                GiftRecipientSheet.open(BirthdayController.getInstance(UserConfig.selectedAccount).getState());
                 break;
 
             case 17:
@@ -1018,18 +1008,6 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
                 } else {
                     Browser.openUrl(getContext(), LocaleController.getString(R.string.TelegramFeaturesUrl));
                 }
-                break;
-            }
-            case 24: {
-                presentFragment(new RoundVideoSettingsActivity());
-                break;
-            }
-            case 26: {
-                presentFragment(new AudioRecorderSettingsActivity());
-                break;
-            }
-            case 27: {
-                presentFragment(new HeaderSettingsActivity());
                 break;
             }
         }
@@ -1123,7 +1101,7 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         return WindowInsetsCompat.CONSUMED;
     }
 
-    public static class AccountCell extends LinearLayout implements Theme.Colorable {
+    public static class AccountCell extends LinearLayout implements Theme.Colorable, NotificationCenter.NotificationCenterDelegate {
 
         private final Theme.ResourcesProvider resourcesProvider;
         private AvatarDrawable avatarDrawable;
@@ -1134,6 +1112,9 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
 
         private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable botDrawable;
         private final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emojiStatusDrawable;
+        private Drawable verifiedDrawable;
+        private int account = -1;
+        private boolean observing;
 
         public AccountCell(Context context, Theme.ResourcesProvider resourcesProvider) {
             super(context);
@@ -1233,15 +1214,42 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
         }
 
         public void set(int account) {
+            if (this.account != account) {
+                stopObserving();
+                this.account = account;
+                if (isAttachedToWindow()) {
+                    startObserving();
+                }
+            }
             final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
 
             avatarDrawable.setInfo(account, user);
             avatarView.getImageReceiver().setCurrentAccount(account);
             avatarView.setForUserOrChat(user, avatarDrawable);
-            textView.setText(UserObject.getUserName(user));
 
             botDrawable.setCurrentAccount(account);
             emojiStatusDrawable.setCurrentAccount(account);
+
+            updateBadges(user);
+
+            int counter = MessagesStorage.getInstance(account).getMainUnreadCount();
+            counterView.setVisibility(counter > 0 ? View.VISIBLE : View.GONE);
+            counterView.setText(LocaleController.formatNumber(counter, ','));
+        }
+
+        // OperaGram: the name, the verified badge (the dialogs list's drawable, so it follows the theme), and the
+        // bot verification / emoji status / premium badges stock already shows here. Refreshed on the account's
+        // user updates while the row is on screen.
+        private void updateBadges(TLRPC.User user) {
+            textView.setText(UserObject.getUserName(user));
+            if (user != null && user.verified) {
+                if (verifiedDrawable == null) {
+                    verifiedDrawable = verifiedBadgeDrawable();
+                }
+                textView.setRightDrawable2(verifiedDrawable);
+            } else {
+                textView.setRightDrawable2(null);
+            }
 
             botDrawable.setColor(Theme.getColor(Theme.key_profile_verifiedBackground, resourcesProvider));
             if (user != null && user.bot_verification_icon != 0) {
@@ -1249,21 +1257,124 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
             } else {
                 botDrawable.set((Drawable) null, false);
             }
-            final Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
-            emojiStatusDrawable.setColor(Theme.getColor(Theme.key_profile_verifiedBackground, resourcesProvider));
-            if (emojiStatusId != null) {
-                emojiStatusDrawable.set(emojiStatusId, false);
-            } else if (user != null && user.premium) {
-                emojiStatusDrawable.set(getContext().getResources().getDrawable(R.drawable.msg_premium_liststar).mutate(), false);
-            } else {
-                emojiStatusDrawable.set((Drawable) null, false);
-            }
+            bindEmojiStatus(emojiStatusDrawable, user, Theme.getColor(Theme.key_profile_verifiedBackground, resourcesProvider));
             textView.setLeftDrawable(!botDrawable.isEmpty() ? botDrawable : null);
             textView.setRightDrawable(!emojiStatusDrawable.isEmpty() ? emojiStatusDrawable : null);
+        }
 
-            int counter = MessagesStorage.getInstance(account).getMainUnreadCount();
-            counterView.setVisibility(counter > 0 ? View.VISIBLE : View.GONE);
-            counterView.setText(LocaleController.formatNumber(counter, ','));
+        private void startObserving() {
+            if (observing || account < 0) {
+                return;
+            }
+            observing = true;
+            final NotificationCenter nc = NotificationCenter.getInstance(account);
+            nc.addObserver(this, NotificationCenter.updateInterfaces);
+            nc.addObserver(this, NotificationCenter.mainUserInfoChanged);
+            nc.addObserver(this, NotificationCenter.userEmojiStatusUpdated);
+            nc.addObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
+        }
+
+        private void stopObserving() {
+            if (!observing) {
+                return;
+            }
+            observing = false;
+            final NotificationCenter nc = NotificationCenter.getInstance(account);
+            nc.removeObserver(this, NotificationCenter.updateInterfaces);
+            nc.removeObserver(this, NotificationCenter.mainUserInfoChanged);
+            nc.removeObserver(this, NotificationCenter.userEmojiStatusUpdated);
+            nc.removeObserver(this, NotificationCenter.currentUserPremiumStatusChanged);
+        }
+
+        @Override
+        protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            startObserving();
+            if (account >= 0) {
+                updateBadges(UserConfig.getInstance(account).getCurrentUser());
+            }
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            super.onDetachedFromWindow();
+            stopObserving();
+        }
+
+        @Override
+        public void didReceivedNotification(int id, int account, Object... args) {
+            if (account != this.account) {
+                return;
+            }
+            if (id == NotificationCenter.updateInterfaces) {
+                // Not on online-status or typing updates, only when the user itself may have changed.
+                final int mask = args.length > 0 && args[0] instanceof Integer ? (Integer) args[0] : MessagesController.UPDATE_MASK_ALL;
+                if ((mask & (MessagesController.UPDATE_MASK_NAME | MessagesController.UPDATE_MASK_AVATAR | MessagesController.UPDATE_MASK_EMOJI_STATUS)) == 0) {
+                    return;
+                }
+            }
+            updateBadges(UserConfig.getInstance(account).getCurrentUser());
+        }
+
+        /** OperaGram: the dialogs list's verified badge (theme-coloured), for account lists. */
+        public static Drawable verifiedBadgeDrawable() {
+            Theme.createDialogsResources(ApplicationLoader.applicationContext);
+            return new org.telegram.ui.Components.CombinedDrawable(Theme.dialogs_verifiedDrawable, Theme.dialogs_verifiedCheckDrawable);
+        }
+
+        /**
+         * OperaGram: an account row's emoji status, or the premium star when the account has none (as the Settings
+         * account rows show it). The drawable must be bound to the row's account (setCurrentAccount): the custom
+         * emoji document id belongs to that account's server, the active account (maybe on another server) can't
+         * resolve it. A verified (official) account shows only its verification check, as the dialogs list does:
+         * no emoji status and no premium star.
+         */
+        public static void bindEmojiStatus(AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable drawable, TLRPC.User user, int color) {
+            final Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
+            if (user != null && user.verified) {
+                drawable.set((Drawable) null, false);
+            } else if (emojiStatusId != null && emojiStatusId != 0) {
+                drawable.set(emojiStatusId, false);
+            } else if (user != null && user.premium) {
+                drawable.set(ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.msg_premium_liststar).mutate(), false);
+            } else {
+                drawable.set((Drawable) null, false);
+            }
+            // after set(): set() drops the colour filter, so text-coloured statuses would stay black in the switchers
+            drawable.setColor(color);
+        }
+
+        /**
+         * OperaGram: the name of an account for the long-press account switchers, with the badges of the Settings
+         * account rows: emoji status (or premium star) and the verified badge. Stock showed only the name there, so
+         * no account's emoji status was visible in the switcher at all. The emoji status is fetched and drawn
+         * through that account, not the active one.
+         */
+        public static SimpleTextView accountNameView(Context context, int account, int textSizeDp, int textColorKey, Theme.ResourcesProvider resourcesProvider) {
+            final TLRPC.User user = UserConfig.getInstance(account).getCurrentUser();
+            final SimpleTextView textView = new SimpleTextView(context);
+            textView.setTextSize(textSizeDp);
+            textView.setEllipsizeByGradient(true);
+            textView.setGravity(Gravity.CENTER_VERTICAL | (LocaleController.isRTL ? Gravity.RIGHT : Gravity.LEFT));
+            ThemeBind.textColor(textView, textColorKey, resourcesProvider);
+            textView.setText(UserObject.getUserName(user));
+            textView.setRightDrawable2(user != null && user.verified ? verifiedBadgeDrawable() : null);
+            final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emojiStatus = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(textView, dp(20), AnimatedEmojiDrawable.CACHE_TYPE_EMOJI_STATUS);
+            emojiStatus.setCurrentAccount(account);
+            textView.addOnAttachStateChangeListener(new OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(@NonNull View v) {
+                    emojiStatus.attach();
+                }
+
+                @Override
+                public void onViewDetachedFromWindow(@NonNull View v) {
+                    emojiStatus.detach();
+                }
+            });
+            bindEmojiStatus(emojiStatus, user, Theme.getColor(Theme.key_profile_verifiedBackground, resourcesProvider));
+            textView.setRightDrawable(!emojiStatus.isEmpty() ? emojiStatus : null);
+            return textView;
         }
 
         @Override

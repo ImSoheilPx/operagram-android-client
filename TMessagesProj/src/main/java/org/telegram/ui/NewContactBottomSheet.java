@@ -73,6 +73,7 @@ import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
+import org.telegram.operagram.AnonymousNumbers;
 import org.telegram.tgnet.ConnectionsManager;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.ui.ActionBar.AlertDialog;
@@ -956,7 +957,7 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
                 underPhoneTextView.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.NewContactPhoneNotOnTelegram), () -> {
                     final Intent intent = new Intent(Intent.ACTION_VIEW);
                     intent.setData(Uri.parse("sms:+" + phone));
-                    intent.putExtra("sms_body", LocaleController.formatString(R.string.InviteText2, "https://telegram.org/dl"));
+                    intent.putExtra("sms_body", LocaleController.formatString(R.string.InviteText2, ContactsController.OPERAGRAM_INVITE_URL));
                     getContext().startActivity(intent);
                 }), true, dp(8f / 3f), dp(1)));
             } else {
@@ -1205,7 +1206,7 @@ public class NewContactBottomSheet extends BottomSheet implements AdapterView.On
         SpannableStringBuilder sb = new SpannableStringBuilder();
         String flag = LocaleController.getLanguageFlag(country.shortname);
         if (flag != null) {
-            sb.append(flag);
+            sb.append(AnonymousNumbers.flagText(country.shortname, flag, countryFlag.getPaint().getFontMetricsInt()));
         }
         setCountryButtonText(Emoji.replaceEmoji(sb, countryFlag.getPaint().getFontMetricsInt(), false));
         countryCodeForHint = code;

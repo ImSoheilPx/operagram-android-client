@@ -38,8 +38,8 @@ public class BuildVars {
         return (code / 1000000) + "." + ((code / 1000) % 1000) + "." + (code % 1000);
 }
 
-    public static int APP_ID = 3893395;
-    public static String APP_HASH = "e2adbe11ee0f092ced6043c4e051fdda";
+    public static int APP_ID = 4; // placeholder: release builds patch in the real value from api_credentials
+    public static String APP_HASH = "014b35b6184100b085b0d0572f9b5103"; // placeholder (upstream public pair)
 
     // SafetyNet key for Google Identity SDK, set it to empty to disable
     public static String SAFETYNET_KEY = "AIzaSyDqt8P-7F7CPCseMkOiVRgb1LY8RN1bvH8";
@@ -57,8 +57,6 @@ public class BuildVars {
 
     // works only on official app ids, disable on your forks
     public static boolean SUPPORTS_PASSKEYS = true;
-    // the second main tab: News, or Contacts as before them
-
     public static boolean SUPPORTS_FPNV = true;
 
     static {
@@ -87,7 +85,7 @@ public class BuildVars {
         }
         for (ProductDetails.SubscriptionOfferDetails offerDetails : BillingController.PREMIUM_PRODUCT_DETAILS.getSubscriptionOfferDetails()) {
             for (ProductDetails.PricingPhase phase : offerDetails.getPricingPhases().getPricingPhaseList()) {
-                for (String cur : MessagesController.getInstance(UserConfig.selectedAccount).directPaymentsCurrency) {
+                for (String cur : MessagesController.getInstance(UserConfig.selectedAccount).config.directPaymentsCurrency.get()) {
                     if (Objects.equals(phase.getPriceCurrencyCode(), cur)) {
                         return true;
                     }

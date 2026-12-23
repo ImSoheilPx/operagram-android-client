@@ -132,7 +132,7 @@ import org.telegram.ui.Components.Premium.GLIcon.GLIconRenderer;
 import org.telegram.ui.Components.Premium.GLIcon.GLIconTextureView;
 import org.telegram.ui.Components.Premium.GLIcon.Icon3D;
 import org.telegram.ui.Components.Premium.StarParticlesView;
-import org.telegram.ui.Components.Premium.boosts.UserSelectorBottomSheet;
+import org.telegram.ui.Gifts.GiftRecipientSheet;
 import org.telegram.ui.Components.RLottieDrawable;
 import org.telegram.ui.Components.RecyclerListView;
 import org.telegram.ui.Components.ScaleStateListAnimator;
@@ -487,7 +487,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         giftButton.setText(sb2, false);
         giftButton.setOnClickListener(v -> {
             StarsController.getInstance(currentAccount).getGiftOptions();
-            UserSelectorBottomSheet.open(UserSelectorBottomSheet.TYPE_STARS, 0, BirthdayController.getInstance(currentAccount).getState());
+            GiftRecipientSheet.openStars(BirthdayController.getInstance(currentAccount).getState());
         });
         balanceLayout.addView(giftButton, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 48, Gravity.CENTER, 20, 8, 20, 0));
 
@@ -844,12 +844,12 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         items.add(UItem.asCustom(balanceLayout));
 
         if (giftButton != null) {
-            giftButton.setVisibility(getMessagesController().starsGiftsEnabled ? View.VISIBLE : View.GONE);
+            giftButton.setVisibility(getMessagesController().config.starsGiftsEnabled.get() ? View.VISIBLE : View.GONE);
         }
 
         items.add(UItem.asShadow(null));
 
-        if (getMessagesController().starrefConnectAllowed) {
+        if (getMessagesController().config.starrefConnectAllowed.get()) {
             items.add(AffiliateProgramFragment.ColorfulTextCell.Factory.as(BUTTON_AFFILIATE, getThemedColor(Theme.key_color_green), R.drawable.filled_earn_stars, applyNewSpan(getString(R.string.UserAffiliateProgramRowTitle)), getString(R.string.UserAffiliateProgramRowText)));
             items.add(UItem.asShadow(null));
         }
@@ -886,7 +886,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
             adapter.update(true);
         } else if (item.id == BUTTON_GIFT) {
             StarsController.getInstance(currentAccount).getGiftOptions();
-            UserSelectorBottomSheet.open(UserSelectorBottomSheet.TYPE_STARS, 0, BirthdayController.getInstance(currentAccount).getState());
+            GiftRecipientSheet.openStars(BirthdayController.getInstance(currentAccount).getState());
         } else if (item.id == BUTTON_SUBSCRIPTIONS_EXPAND) {
             StarsController.getInstance(currentAccount).loadSubscriptions();
             adapter.update(true);
@@ -1635,6 +1635,11 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                     if ((long) args[0] == bot_id) {
                         listView.adapter.update(true);
                     }
+                } else if (id == NotificationCenter.walletUpdate) {
+                    // Gram Earnings withdrawals show the wallet's address, which may load after the history
+                    if (walletAddressFormatter != null && !TextUtils.equals(walletAddressShown, org.telegram.ui.Wallet.GramWallet.getInstance(currentAccount).getAddress())) {
+                        listView.adapter.update(true);
+                    }
                 }
             }
 
@@ -1645,6 +1650,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                     NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.botStarsTransactionsLoaded);
                 } else {
                     NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.starTransactionsLoaded);
+                    if (ton) NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.walletUpdate);
                 }
                 listView.adapter.update(false);
             }
@@ -1656,6 +1662,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                     NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.botStarsTransactionsLoaded);
                 } else {
                     NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.starTransactionsLoaded);
+                    if (ton) NotificationCenter.getInstance(currentAccount).removeObserver(this, NotificationCenter.walletUpdate);
                 }
             }
 
@@ -1672,8 +1679,16 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                     }
                 } else {
                     final StarsController c = StarsController.getInstance(currentAccount, ton);
-                    for (TL_stars.StarsTransaction t : c.transactions[type]) {
-                        items.add(StarsTransactionView.Factory.asTransaction(t, false));
+                    if (ton && org.telegram.ui.TON.GramEarningsWithdraw.isAvailable(currentAccount)) {
+                        if (walletAddressFormatter == null) {
+                            walletAddressFormatter = new org.telegram.ui.Wallet.TransactionCell.SmartWalletAddressFormatter();
+                        }
+                        walletAddressShown = org.telegram.ui.Wallet.GramWallet.getInstance(currentAccount).getAddress();
+                        org.telegram.ui.TON.GramEarningsWithdraw.fillHistory(currentAccount, type, c.transactions[type], items, walletAddressFormatter);
+                    } else {
+                        for (TL_stars.StarsTransaction t : c.transactions[type]) {
+                            items.add(StarsTransactionView.Factory.asTransaction(t, false));
+                        }
                     }
                     if (!c.didFullyLoadTransactions(type)) {
                         items.add(UItem.asFlicker(items.size(), FlickerLoadingView.DIALOG_CELL_TYPE));
@@ -1683,9 +1698,16 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                 }
             }
 
+            private org.telegram.ui.Wallet.TransactionCell.SmartWalletAddressFormatter walletAddressFormatter;
+            private String walletAddressShown;
+
             private void onClick(UItem item, View view, int position, float x, float y) {
                 if (item.object instanceof TL_stars.StarsTransaction) {
                     showTransactionSheet(getContext(), false, 0, currentAccount, (TL_stars.StarsTransaction) item.object, resourcesProvider);
+                } else if (item.object instanceof org.telegram.tgnet.tl.TL_wallet.walletTransaction) {
+                    // a Gram Earnings withdrawal: the Grams went to the wallet
+                    final BaseFragment fragment = LaunchActivity.getSafeLastFragment();
+                    if (fragment != null) fragment.presentFragment(new org.telegram.ui.Wallet.WalletActivity());
                 }
             }
 
@@ -2537,7 +2559,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         ThemeBind.linkTextColor(footerTextView, Theme.key_chat_messageLinkIn, resourcesProvider);
         footerTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         footerTextView.setText(AndroidUtilities.replaceSingleTag(getString(subscription_period > 0 ? R.string.StarsConfirmSubscriptionTOS : R.string.StarsConfirmPurchaseTOS), () -> {
-            Browser.openUrl(context, getString(R.string.StarsTOSLink));
+            Browser.openUrl(context, org.telegram.operagram.OperagramServers.termsUrl(org.telegram.operagram.OperagramServers.TERMS_STARS, getString(R.string.StarsTOSLink)));
         }));
         footerTextView.setGravity(Gravity.CENTER);
         linearLayout.addView(footerTextView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 0, 12, 0, 2));
@@ -2675,7 +2697,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
 
         LinkSpanDrawable.LinksTextView infoTextView = new LinkSpanDrawable.LinksTextView(context, resourcesProvider);
         infoTextView.setText(AndroidUtilities.replaceSingleTag(getString(R.string.StarsSubscribeInfo), () -> {
-            Browser.openUrl(context, getString(R.string.StarsSubscribeInfoLink));
+            Browser.openUrl(context, org.telegram.operagram.OperagramServers.termsUrl(getString(R.string.StarsSubscribeInfoLink)));
         }));
         infoTextView.setGravity(Gravity.CENTER);
         infoTextView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13);
@@ -2787,7 +2809,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
             ThemeBind.textColor(footerTextView, Theme.key_windowBackgroundWhiteGrayText4, resourcesProvider);
             ThemeBind.linkTextColor(footerTextView, Theme.key_chat_messageLinkIn, resourcesProvider);
             footerTextView.setText(AndroidUtilities.replaceSingleTag(getString(R.string.StarsTOS), () -> {
-                Browser.openUrl(getContext(), getString(R.string.StarsTOSLink));
+                Browser.openUrl(getContext(), org.telegram.operagram.OperagramServers.termsUrl(org.telegram.operagram.OperagramServers.TERMS_STARS, getString(R.string.StarsTOSLink)));
             }));
             footerTextView.setGravity(Gravity.CENTER);
             footerTextView.setMaxWidth(HintView2.cutInFancyHalf(footerTextView.getText(), footerTextView.getPaint()));
@@ -2888,6 +2910,19 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         private Runnable whenPurchased;
         private final TLRPC.InputPeer purposePeer;
         private final boolean canBuy;
+        // OperaGram: set when the sheet answers a server refusal (BALANCE_TOO_LOW). The cached
+        // balance may then cover the price while the server said no; stock show() ran whenPurchased
+        // at once, the caller retried, was refused again and looped (1042 attempts in 3 min on prod).
+        private boolean operagramAfterRefusal;
+        // OperaGram: lowest balance seen since show(). whenPurchased runs only once a real top-up
+        // raised the balance above it, never on a refresh that just confirms the old amount.
+        private long operagramBalanceFloor = Long.MAX_VALUE;
+
+        // OperaGram: mark the sheet as the answer to a server refusal (see operagramAfterRefusal).
+        public StarsNeededSheet operagramAfterRefusal() {
+            operagramAfterRefusal = true;
+            return this;
+        }
 
         @Override
         public void didReceivedNotification(int id, int account, Object... args) {
@@ -2896,11 +2931,14 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                     adapter.update(true);
                 }
                 long balance = StarsController.getInstance(currentAccount).getBalance().amount;
-                headerView.titleView.setText(formatPluralStringComma("StarsNeededTitle", (int) (starsNeeded - balance)));
+                headerView.titleView.setText(formatPluralStringComma("StarsNeededTitle", (int) Math.max(1, starsNeeded - balance))); // OperaGram: never 0 or negative
                 if (actionBar != null) {
                     actionBar.setTitle(getTitle());
                 }
-                if (balance >= starsNeeded) {
+                // OperaGram: retry only after the balance rose (a top-up), see operagramBalanceFloor
+                final boolean operagramRaised = balance > operagramBalanceFloor;
+                operagramBalanceFloor = Math.min(operagramBalanceFloor, balance);
+                if (balance >= starsNeeded && operagramRaised) {
                     if (whenPurchased != null) {
                         whenPurchased.run();
                         whenPurchased = null;
@@ -2923,12 +2961,19 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
 
             long balance = StarsController.getInstance(currentAccount).getBalance().amount;
             if (balance >= starsNeeded) {
-                if (whenPurchased != null) {
-                    whenPurchased.run();
-                    whenPurchased = null;
+                if (operagramAfterRefusal) {
+                    // OperaGram: the server just refused this amount, so the cached balance is
+                    // stale; never retry on it. Refresh it and offer the top-up instead.
+                    StarsController.getInstance(currentAccount).invalidateBalance();
+                } else {
+                    if (whenPurchased != null) {
+                        whenPurchased.run();
+                        whenPurchased = null;
+                    }
+                    return;
                 }
-                return;
             }
+            operagramBalanceFloor = balance; // OperaGram
             BaseFragment lastFragment = LaunchActivity.getLastFragment();
             if (lastFragment instanceof ChatActivity) {
                 ChatActivity chatActivity = (ChatActivity) lastFragment;
@@ -3004,7 +3049,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
             headerView = new HeaderView(context, currentAccount, resourcesProvider);
 
             long balance = StarsController.getInstance(currentAccount).getBalance().amount;
-            headerView.titleView.setText(formatPluralString("StarsNeededTitle", (int) Math.max(0, starsNeeded - balance)));
+            headerView.titleView.setText(formatPluralString("StarsNeededTitle", (int) Math.max(1, starsNeeded - balance))); // OperaGram: at least 1 (was 0)
             String stringRes;
             if (type == TYPE_SUBSCRIPTION_BUY) {
                 stringRes = "StarsNeededTextBuySubscription";
@@ -3066,7 +3111,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
             ThemeBind.linkTextColor(footerTextView, Theme.key_chat_messageLinkIn, resourcesProvider);
             if (canBuy) {
                 footerTextView.setText(AndroidUtilities.replaceSingleTag(getString(R.string.StarsTOS), () -> {
-                    Browser.openUrl(getContext(), getString(R.string.StarsTOSLink));
+                    Browser.openUrl(getContext(), org.telegram.operagram.OperagramServers.termsUrl(org.telegram.operagram.OperagramServers.TERMS_STARS, getString(R.string.StarsTOSLink)));
                 }));
             } else {
                 footerTextView.setText(AndroidUtilities.replaceTags(getString(R.string.StarsPurchaseUnavailable)));
@@ -3359,7 +3404,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
             ThemeBind.textColor(footerTextView, Theme.key_windowBackgroundWhiteGrayText4, resourcesProvider);
             ThemeBind.linkTextColor(footerTextView, Theme.key_chat_messageLinkIn, resourcesProvider);
             footerTextView.setText(AndroidUtilities.replaceSingleTag(getString(R.string.StarsTOS), () -> {
-                Browser.openUrl(getContext(), getString(R.string.StarsTOSLink));
+                Browser.openUrl(getContext(), org.telegram.operagram.OperagramServers.termsUrl(org.telegram.operagram.OperagramServers.TERMS_STARS, getString(R.string.StarsTOSLink)));
             }));
             footerTextView.setGravity(Gravity.CENTER);
             footerTextView.setMaxWidth(HintView2.cutInFancyHalf(footerTextView.getText(), footerTextView.getPaint()));
@@ -4815,7 +4860,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
             ThemeBind.linkTextColor(textView, Theme.key_chat_messageLinkIn, resourcesProvider);
             textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
             textView.setText(AndroidUtilities.replaceSingleTag(getString(R.string.StarsTransactionTOS), () -> {
-                Browser.openUrl(context, getString(R.string.StarsTOSLink));
+                Browser.openUrl(context, org.telegram.operagram.OperagramServers.termsUrl(org.telegram.operagram.OperagramServers.TERMS_STARS, getString(R.string.StarsTOSLink)));
             }));
             textView.setGravity(Gravity.CENTER);
             linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 16, 15, 16, 0));
@@ -5024,7 +5069,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         ThemeBind.linkTextColor(textView, Theme.key_chat_messageLinkIn, resourcesProvider);
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         textView.setText(AndroidUtilities.replaceSingleTag(getString(R.string.StarsTransactionTOS), () -> {
-            Browser.openUrl(context, getString(R.string.StarsTOSLink));
+            Browser.openUrl(context, org.telegram.operagram.OperagramServers.termsUrl(org.telegram.operagram.OperagramServers.TERMS_STARS, getString(R.string.StarsTOSLink)));
         }));
         textView.setGravity(Gravity.CENTER);
         linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 14, 15, 14, 7));
@@ -5318,7 +5363,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
         ThemeBind.linkTextColor(textView, Theme.key_chat_messageLinkIn, resourcesProvider);
         textView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14);
         textView.setText(AndroidUtilities.replaceSingleTag(getString(R.string.StarsTransactionTOS), () -> {
-            Browser.openUrl(context, getString(R.string.StarsTOSLink));
+            Browser.openUrl(context, org.telegram.operagram.OperagramServers.termsUrl(org.telegram.operagram.OperagramServers.TERMS_STARS, getString(R.string.StarsTOSLink)));
         }));
         textView.setGravity(Gravity.CENTER);
         linearLayout.addView(textView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, 14, 15, 14, 7));
@@ -5428,7 +5473,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
 
         final LinkSpanDrawable.LinksTextView infoView = new LinkSpanDrawable.LinksTextView(context);
         infoView.setText(AndroidUtilities.replaceArrows(AndroidUtilities.replaceSingleTag(getString(R.string.PaidContentInfo), () -> {
-            Browser.openUrl(context, getString(R.string.PaidContentInfoLink));
+            Browser.openUrl(context, org.telegram.operagram.OperagramServers.termsUrl(getString(R.string.PaidContentInfoLink)));
         }), true));
         infoView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, 12);
         ThemeBind.textColor(infoView, Theme.key_windowBackgroundWhiteGrayText2, resourcesProvider);
@@ -5469,9 +5514,9 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                 long input_stars = 0;
                 try {
                     input_stars = TextUtils.isEmpty(s) ? 0 : Long.parseLong(s.toString());
-                    if (input_stars > MessagesController.getInstance(UserConfig.selectedAccount).starsPaidPostAmountMax) {
+                    if (input_stars > MessagesController.getInstance(UserConfig.selectedAccount).config.starsPaidPostAmountMax.get()) {
                         ignore = true;
-                        editText.setText(Long.toString(input_stars = MessagesController.getInstance(UserConfig.selectedAccount).starsPaidPostAmountMax));
+                        editText.setText(Long.toString(input_stars = MessagesController.getInstance(UserConfig.selectedAccount).config.starsPaidPostAmountMax.get()));
                         editText.setSelection(editText.getText().length());
                         AndroidUtilities.shakeViewSpring(editTextContainer, shakeDp = -shakeDp);
                     }
@@ -5493,7 +5538,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                     subPriceView.setText("");
                 } else {
                     subPriceView.animate().alpha(1f).start();
-                    subPriceView.setText("≈" + BillingController.getInstance().formatCurrency((long) (input_stars / 1000.0 * MessagesController.getInstance(UserConfig.selectedAccount).starsUsdWithdrawRate1000), "USD"));
+                    subPriceView.setText("≈" + BillingController.getInstance().formatCurrency((long) (input_stars / 1000.0 * MessagesController.getInstance(UserConfig.selectedAccount).config.starsUsdWithdrawRate1000.get()), "USD"));
                 }
             }
         });
@@ -5675,7 +5720,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
 
         editText.setText(Long.toString(amount));
         dollarsView.setAlpha(1.0f);
-        dollarsView.setText("≈" + BillingController.getInstance().formatCurrency((long) (amount * (commission / 1000.0f) / 1000.0 * MessagesController.getInstance(UserConfig.selectedAccount).starsUsdWithdrawRate1000), "USD"));
+        dollarsView.setText("≈" + BillingController.getInstance().formatCurrency((long) (amount * (commission / 1000.0f) / 1000.0 * MessagesController.getInstance(UserConfig.selectedAccount).config.starsUsdWithdrawRate1000.get()), "USD"));
 
         editText.addTextChangedListener(new TextWatcher() {
             @Override
@@ -5723,7 +5768,7 @@ public class StarsIntroActivity extends GradientHeaderActivity implements Notifi
                     dollarsView.setText("");
                 } else {
                     dollarsView.animate().alpha(1f).start();
-                    dollarsView.setText("≈" + BillingController.getInstance().formatCurrency((long) (input_stars * (commission / 1000.0f) / 1000.0 * MessagesController.getInstance(UserConfig.selectedAccount).starsUsdWithdrawRate1000), "USD"));
+                    dollarsView.setText("≈" + BillingController.getInstance().formatCurrency((long) (input_stars * (commission / 1000.0f) / 1000.0 * MessagesController.getInstance(UserConfig.selectedAccount).config.starsUsdWithdrawRate1000.get()), "USD"));
                 }
             }
         });

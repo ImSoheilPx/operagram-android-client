@@ -45,6 +45,7 @@ import androidx.annotation.Keep;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import org.telegram.utils.wallpaper.WallpaperFiles;
 import org.telegram.messenger.AndroidUtilities;
 import org.telegram.messenger.ApplicationLoader;
 import org.telegram.messenger.DialogObject;
@@ -151,7 +152,7 @@ public class WallpapersListActivity extends BaseFragment implements Notification
     private final static int delete = 4;
 
     private static final int[][] defaultColorsLight = new int[][]{
-            new int[]{0xffdbddbb, 0xff6ba587, 0xffd5d88d, 0xff88b884},
+            new int[]{0xffdbddbb, 0xff6ba587, 0xffd5d88d, 0xff88b884}, // OperaGram: replaced by the active server's default in fillDefaultColors
             new int[]{0xff8dc0eb, 0xffb9d1ea, 0xffc6b1ef, 0xffebd7ef},
             new int[]{0xff97beeb, 0xffb1e9ea, 0xffc6b1ef, 0xffefb7dc},
             new int[]{0xff8adbf2, 0xff888dec, 0xffe39fea, 0xff679ced},
@@ -447,7 +448,10 @@ public class WallpapersListActivity extends BaseFragment implements Notification
         boolean darkTheme = isDark;
         int[][] defaultColors = darkTheme ? defaultColorsDark : defaultColorsLight;
         for (int a = 0; a < defaultColors.length; a++) {
-            if (defaultColors[a].length == 1) {
+            if (a == 0 && !darkTheme) { // OperaGram: the active server's default colours (Daylight grid or Telegram's green)
+                final int[] colors = Theme.defaultDayColors();
+                wallPapers.add(new ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, colors[0], colors[1], colors[2], colors[3]));
+            } else if (defaultColors[a].length == 1) {
                 wallPapers.add(new ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, defaultColors[a][0], 0, 45));
             } else {
                 wallPapers.add(new ColorWallpaper(Theme.COLOR_BACKGROUND_SLUG, defaultColors[a][0], defaultColors[a][1], defaultColors[a][2], defaultColors[a][3]));
@@ -691,6 +695,10 @@ public class WallpapersListActivity extends BaseFragment implements Notification
                 }
             });
             searchItem.setSearchFieldHint(LocaleController.getString(R.string.SearchBackgrounds));
+            // OperaGram: the background search is a web image search -- hidden on a server without an image search bot
+            if (!getMessagesController().isImageSearchAvailable()) {
+                searchItem.setVisibility(View.GONE);
+            }
 
             final SimpleActionBarMenu actionMode = simpleActionBar.createActionMode();
 
@@ -1007,7 +1015,7 @@ public class WallpapersListActivity extends BaseFragment implements Notification
             ArrayList<TLRPC.WallPaper> wallPapersToDelete = null;
             for (int a = 0, N = arrayList.size(); a < N; a++) {
                 TLRPC.WallPaper wallPaper = arrayList.get(a);
-                if ("fqv01SQemVIBAAAApND8LDRUhRU".equals(wallPaper.slug)) {
+                if ("fqv01SQemVIBAAAApND8LDRUhRU".equals(wallPaper.slug) || Theme.operagramIsDefaultWallpaper(wallPaper)) { // OperaGram: the built-in default stands for it
                     continue;
                 }
                 if (wallPaper instanceof TLRPC.TL_wallPaper && !(wallPaper.document instanceof TLRPC.TL_documentEmpty)) {
@@ -1104,7 +1112,7 @@ public class WallpapersListActivity extends BaseFragment implements Notification
                 }
                 for (int a = 0, N = res.wallpapers.size(); a < N; a++) {
                     TLRPC.WallPaper wallPaper = res.wallpapers.get(a);
-                    if ("fqv01SQemVIBAAAApND8LDRUhRU".equals(wallPaper.slug)) {
+                    if ("fqv01SQemVIBAAAApND8LDRUhRU".equals(wallPaper.slug) || Theme.operagramIsDefaultWallpaper(wallPaper)) { // OperaGram: the built-in default stands for it
                         continue;
                     }
                     if (wallPaper instanceof TLRPC.TL_wallPaper && !(wallPaper.document instanceof TLRPC.TL_documentEmpty)) {
@@ -1163,8 +1171,10 @@ public class WallpapersListActivity extends BaseFragment implements Notification
             addedFileWallpaper = null;
         }
         if (catsWallpaper == null) {
-            catsWallpaper = new ColorWallpaper(Theme.DEFAULT_BACKGROUND_SLUG, 0xffdbddbb, 0xff6ba587, 0xffd5d88d, 0xff88b884);
-            catsWallpaper.intensity = 0.34f;
+            // OperaGram: the built-in default is the Daylight grid
+            final int[] defaultColors = Theme.defaultDayColors(); // OperaGram: the active server's default
+            catsWallpaper = new ColorWallpaper(Theme.DEFAULT_BACKGROUND_SLUG, defaultColors[0], defaultColors[1], defaultColors[2], defaultColors[3]);
+            catsWallpaper.intensity = Theme.defaultDayIntensity() / 100.0f;
             //catsWallpaper.slug = "fqv01SQemVIBAAAApND8LDRUhRU";
         } else {
             wallPapers.remove(catsWallpaper);
@@ -1304,7 +1314,7 @@ public class WallpapersListActivity extends BaseFragment implements Notification
         if (TextUtils.isEmpty(selectedBackgroundSlug) || !Theme.DEFAULT_BACKGROUND_SLUG.equals(selectedBackgroundSlug) && object == null) {
             if (!Theme.COLOR_BACKGROUND_SLUG.equals(selectedBackgroundSlug) && selectedColor != 0) {
                 if (themeInfo.overrideWallpaper != null) {
-                    addedColorWallpaper = new ColorWallpaper(selectedBackgroundSlug, selectedColor, selectedGradientColor1, selectedGradientColor2, selectedGradientColor3, selectedGradientRotation, selectedIntensity, selectedBackgroundMotion, new File(ApplicationLoader.getFilesDirFixed(), themeInfo.overrideWallpaper.fileName));
+                    addedColorWallpaper = new ColorWallpaper(selectedBackgroundSlug, selectedColor, selectedGradientColor1, selectedGradientColor2, selectedGradientColor3, selectedGradientRotation, selectedIntensity, selectedBackgroundMotion, null);
                     addedColorWallpaper.pattern = pattern;
                     wallPapers.add(0, addedColorWallpaper);
                 }
@@ -1318,7 +1328,7 @@ public class WallpapersListActivity extends BaseFragment implements Notification
                 wallPapers.add(0, addedColorWallpaper);
             } else {
                 if (themeInfo.overrideWallpaper != null && !allWallPapersDict.containsKey(selectedBackgroundSlug)) {
-                    addedFileWallpaper = new FileWallpaper(selectedBackgroundSlug, new File(ApplicationLoader.getFilesDirFixed(), themeInfo.overrideWallpaper.fileName), new File(ApplicationLoader.getFilesDirFixed(), themeInfo.overrideWallpaper.originalFileName));
+                    addedFileWallpaper = new FileWallpaper(selectedBackgroundSlug, WallpaperFiles.userPicture(themeInfo.overrideWallpaper.fileName), WallpaperFiles.userPicture(themeInfo.overrideWallpaper.originalFileName));
                     wallPapers.add(themeWallpaper != null ? 1 : 0, addedFileWallpaper);
                 }
             }

@@ -3,7 +3,6 @@ package org.telegram.ui.ActionBar;
 import android.app.Activity;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
-import android.graphics.BitmapFactory;
 import android.graphics.drawable.BitmapDrawable;
 import android.text.TextUtils;
 import android.util.Pair;
@@ -20,9 +19,12 @@ import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.MediaDataController;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.utils.tlutils.TlUtils;
-import org.telegram.messenger.wallpaper.WallpaperBitmapHolder;
-import org.telegram.messenger.wallpaper.WallpaperGiftBitmapDrawable;
-import org.telegram.messenger.wallpaper.WallpaperGiftPatternPosition;
+import org.telegram.utils.wallpaper.WallpaperBitmapHolder;
+import org.telegram.utils.wallpaper.WallpaperImageStore;
+import org.telegram.utils.wallpaper.WallpaperMaskLoader;
+import org.telegram.utils.wallpaper.WallpaperMaskStore;
+import org.telegram.utils.wallpaper.WallpaperGiftBitmapDrawable;
+import org.telegram.utils.wallpaper.WallpaperGiftPatternPosition;
 import org.telegram.tgnet.ResultCallback;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stars;
@@ -31,7 +33,6 @@ import org.telegram.ui.ActionBar.theme.ThemeKey;
 import org.telegram.ui.Components.RLottieDrawable;
 
 import java.io.File;
-import java.io.FileOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -518,9 +519,15 @@ public class EmojiThemes {
     }
 
     public static void loadWallpaperImage(int currentAccount, long hash, TLRPC.WallPaper wallPaper, Utilities.Callback<WallpaperBitmapHolder> callback) {
-        final int mode = wallPaper.pattern ?
-            WallpaperBitmapHolder.MODE_PATTERN:
-            WallpaperBitmapHolder.MODE_DEFAULT;
+        if (wallPaper.pattern) {
+            WallpaperMaskLoader.load(currentAccount, wallPaper, holder -> {
+                if (holder != null && callback != null) {
+                    callback.run(holder);
+                }
+            });
+            return;
+        }
+        final int mode = WallpaperBitmapHolder.MODE_DEFAULT;
 
         ChatThemeController.getInstance(currentAccount).loadWallpaperBitmap(hash, mode, (cachedWallpaperBitmapHolder) -> {
             if (cachedWallpaperBitmapHolder != null && callback != null) {
@@ -580,13 +587,8 @@ public class EmojiThemes {
             return;
         }
         Bitmap bitmap = ChatThemeController.getInstance(currentAccount).getWallpaperThumbBitmap(themeId);
-        File file = getWallpaperThumbFile(themeId);
-        if (bitmap == null && file.exists() && file.length() > 0) {
-            try {
-                bitmap = BitmapFactory.decodeFile(file.getAbsolutePath());
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
+        if (bitmap == null) {
+            bitmap = WallpaperImageStore.load(WallpaperImageStore.thumbName(currentAccount, themeId)); // OperaGram: per server
         }
         if (bitmap != null) {
             if (callback != null) {
@@ -620,13 +622,7 @@ public class EmojiThemes {
                     callback.onComplete(new Pair<>(themeId, resultBitmap));
                 }
                 final Bitmap saveBitmap = resultBitmap;
-                Utilities.globalQueue.postRunnable(() -> {
-                    try (FileOutputStream outputStream = new FileOutputStream(file)) {
-                        saveBitmap.compress(Bitmap.CompressFormat.PNG, 87, outputStream);
-                    } catch (Exception e) {
-                        FileLog.e(e);
-                    }
-                });
+                Utilities.globalQueue.postRunnable(() -> WallpaperImageStore.save(WallpaperImageStore.thumbName(currentAccount, themeId), saveBitmap));
             } else {
                 if (callback != null) {
                     callback.onComplete(null);
@@ -643,8 +639,16 @@ public class EmojiThemes {
         loadWallpaper(1, null);
     }
 
-    private File getWallpaperThumbFile(long themeId) {
-        return new File(ApplicationLoader.getFilesDirFixed(), "wallpaper_thumb_" + themeId + ".png");
+    /** Whether the full size wallpaper of the light (0) or dark (1) variant is already on disk. */
+    public boolean isWallpaperCached(int index) {
+        final TLRPC.WallPaper wallPaper = getWallpaper(index);
+        if (wallPaper == null || wallPaper.document == null) {
+            return true;
+        }
+        if (wallPaper.pattern) {
+            return WallpaperMaskStore.contains(WallpaperMaskStore.Key.of(WallpaperMaskLoader.getPatternName(wallPaper)));
+        }
+        return WallpaperImageStore.contains(WallpaperImageStore.photoName(currentAccount, wallPaper.id)); // OperaGram: per server
     }
 
     public static Theme.ThemeInfo getDefaultThemeInfo(boolean isDark) {
@@ -706,11 +710,12 @@ public class EmojiThemes {
 
             if (items.get(i).themeInfo != null && items.get(i).themeInfo.getKey().equals("Blue")) {
                 int accentId = items.get(i).accentId >= 0 ? items.get(i).accentId : items.get(i).themeInfo.currentAccentId;
-                if (accentId == 99) {
-                    items.get(i).patternBgColor = 0xffdbddbb;
-                    items.get(i).patternBgGradientColor1 = 0xff6ba587;
-                    items.get(i).patternBgGradientColor2 = 0xffd5d88d;
-                    items.get(i).patternBgGradientColor3 = 0xff88b884;
+                if (accentId == 99) { // OperaGram: the active server's default colours (Daylight grid or Telegram's)
+                    final int[] defaultColors = Theme.defaultDayColors();
+                    items.get(i).patternBgColor = defaultColors[0];
+                    items.get(i).patternBgGradientColor1 = defaultColors[1];
+                    items.get(i).patternBgGradientColor2 = defaultColors[2];
+                    items.get(i).patternBgGradientColor3 = defaultColors[3];
                 }
             }
         }

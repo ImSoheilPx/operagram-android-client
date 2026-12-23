@@ -1,5 +1,6 @@
 package org.telegram.ui.Components;
 
+import org.telegram.utils.wallpaper.drawable.MotionBackgroundDrawable;
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
@@ -334,8 +335,10 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
                     if (item.previewDrawable instanceof MotionBackgroundDrawable) {
                         ((MotionBackgroundDrawable) item.previewDrawable).setPatternBitmap(intensity);
                     }
+                    // OperaGram: accents without a pattern of their own show the active server's default; ours shows the grid
+                    final int patternRes = Theme.OPERAGRAM_DEFAULT_PATTERN_SLUG.equals(accent.patternSlug) ? R.raw.owpg_grid_pattern : TextUtils.isEmpty(accent.patternSlug) ? Theme.defaultPatternRes() : R.raw.default_pattern;
                     ChatThemeController.chatThemeQueue.postRunnable(() -> {
-                        Bitmap bitmap = SvgHelper.getBitmap(R.raw.default_pattern, AndroidUtilities.dp(PATTERN_BITMAP_MAXWIDTH), AndroidUtilities.dp(PATTERN_BITMAP_MAXHEIGHT), Color.BLACK, AndroidUtilities.density);
+                        Bitmap bitmap = SvgHelper.getBitmap(patternRes, AndroidUtilities.dp(PATTERN_BITMAP_MAXWIDTH), AndroidUtilities.dp(PATTERN_BITMAP_MAXHEIGHT), Color.BLACK, AndroidUtilities.density);
                         AndroidUtilities.runOnUIThread(() -> {
                             if (item.previewDrawable instanceof MotionBackgroundDrawable) {
                                 MotionBackgroundDrawable motionBackgroundDrawable = (MotionBackgroundDrawable) item.previewDrawable;
@@ -558,7 +561,7 @@ public class ThemeSmallPreviewView extends FrameLayout implements NotificationCe
                     drawable = bitmapDrawable;
                 }
             } else if (!(chatThemeItem.chatTheme != null && chatThemeItem.chatTheme.isAnyStub())) {
-                drawable = new MotionBackgroundDrawable(0xffdbddbb, 0xff6ba587, 0xffd5d88d, 0xff88b884, true);
+                drawable = new MotionBackgroundDrawable(Theme.defaultDayColors()[0], Theme.defaultDayColors()[1], Theme.defaultDayColors()[2], Theme.defaultDayColors()[3], true); // OperaGram: the active server's default
             }
         }
 

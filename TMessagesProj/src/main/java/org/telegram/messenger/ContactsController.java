@@ -373,8 +373,13 @@ public class ContactsController extends BaseController {
         }
     }
 
+    public static final String OPERAGRAM_INVITE_URL = "https://github.com/ImSoheilPx/operagram-android-client/releases";
+
     public String getInviteText(int contacts) {
-        String link = inviteLink == null ? "https://telegram.org/dl" : inviteLink;
+        // OperaGram: the invite text names OperaGram, so the fallback link is our download page.
+        // help.getInviteText is stored as the link; ignore an answer that is not a URL (older
+        // OperaGram servers answer with a sentence, which made the SMS read "Download it here: Join me...").
+        String link = inviteLink == null || !inviteLink.contains("://") ? OPERAGRAM_INVITE_URL : inviteLink;
         if (contacts <= 1) {
             return LocaleController.formatString(R.string.InviteText2, link);
         } else {
@@ -2380,7 +2385,8 @@ public class ContactsController extends BaseController {
     }
 
     private void deleteContactFromPhoneBook(long uid) {
-        if (!hasContactsPermission()) {
+        // OperaGram: no system account (not created yet, or removed) means no phonebook rows of ours to delete.
+        if (!hasContactsPermission() || systemAccount == null) {
             return;
         }
         synchronized (observerLock) {

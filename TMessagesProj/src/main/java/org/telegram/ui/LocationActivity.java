@@ -76,6 +76,7 @@ import org.telegram.messenger.FileLog;
 import org.telegram.messenger.IMapsProvider;
 import org.telegram.messenger.ImageReceiver;
 import org.telegram.messenger.LocaleController;
+import org.telegram.messenger.ILocationServiceProvider;
 import org.telegram.messenger.LocationController;
 import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
@@ -84,6 +85,7 @@ import org.telegram.messenger.R;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
+import org.telegram.messenger.utils.CompassHeading;
 import org.telegram.messenger.utils.ViewOutlineProviderImpl;
 import org.telegram.tgnet.TLRPC;
 import org.telegram.tgnet.tl.TL_stories;
@@ -96,9 +98,11 @@ import org.telegram.ui.ActionBar.BaseFragment;
 import org.telegram.ui.ActionBar.MenuOverlayHost;
 import org.telegram.ui.ActionBar.SimpleActionBarMenu;
 import org.telegram.ui.ActionBar.SimpleActionBarMenuOverlay;
+import org.telegram.ui.ActionBar.SimpleTextView;
 import org.telegram.ui.ActionBar.Theme;
 import org.telegram.ui.ActionBar.ThemeBind;
 import org.telegram.ui.ActionBar.ThemeDescription;
+import org.telegram.ui.Adapters.BaseLocationAdapter;
 import org.telegram.ui.Adapters.LocationActivityAdapter;
 import org.telegram.ui.Adapters.LocationActivitySearchAdapter;
 import org.telegram.ui.Cells.GraySectionCell;
@@ -202,6 +206,8 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
     /** A copy of the map's surface when the map is a GL surface, which the glass cannot capture. */
     @Nullable
     private MapGlassSnapshot mapSnapshot;
+    // OperaGram: the map draws as a plain view (OSM), no texture or GL surface to copy
+    private boolean mapDrawsAsView;
     private final RectF captureRect = new RectF();
     private final Paint captureFillPaint = new Paint();
     /** From the end of the map's space in the list to the top edge of the list's sheet, which is drawn over the map. */
@@ -243,6 +249,12 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
     private Location userLocation;
     private int markerTop;
 
+    private CompassHeading compassHeading;
+    private IMapsProvider.IMarker myDirectionMarker;
+    private boolean myHasRotation;
+    private ILocationServiceProvider.ILocationRequest locationRequest;
+    private ILocationServiceProvider.ILocationListener locationListener;
+
     private TLRPC.TL_channelLocation chatLocation;
     private TLRPC.TL_channelLocation initialLocation;
     private MessageObject messageObject;
@@ -267,6 +279,12 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
     public final static int LOCATION_TYPE_GROUP = 4;
     public final static int LOCATION_TYPE_GROUP_VIEW = 5;
     public final static int LOCATION_TYPE_LIVE_VIEW = 6;
+
+    // The tip of map_pin_photo is at 0.7305 of the bitmap it is drawn into — below that the asset
+    // is transparent padding. Anchoring exactly there buries the point of the teardrop in the dot
+    // that marks the position, so the pin is lifted by 6dp of the 85dp bitmap: the tip clears the
+    // dot and still points at it, where the stock 0.907f left it hanging 15dp above.
+    private final static float USER_PIN_ANCHOR_Y = (0.7305f * 85 + 6) / 85;
 
     private ActionBarPopupWindow popupWindow;
 
@@ -333,13 +351,10 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
         getNotificationCenter().removeObserver(this, NotificationCenter.closeChats);
         getNotificationCenter().removeObserver(this, NotificationCenter.didReceiveNewMessages);
         getNotificationCenter().removeObserver(this, NotificationCenter.replaceMessagesObjects);
-        try {
-            if (map != null) {
-                map.setMyLocationEnabled(false);
-            }
-        } catch (Exception e) {
-            FileLog.e(e);
-        }
+        stopCompass();
+        stopLocationUpdates();
+        compassHeading = null;
+        myDirectionMarker = null;
         try {
             if (mapView != null) {
                 mapView.onDestroy();
@@ -432,7 +447,8 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                     try {
                         double lat = messageObject.messageOwner.media.geo.lat;
                         double lon = messageObject.messageOwner.media.geo._long;
-                        getParentActivity().startActivity(new Intent(android.content.Intent.ACTION_VIEW, Uri.parse("geo:" + lat + "," + lon + "?q=" + lat + "," + lon)));
+                        // OperaGram: any maps app, or openstreetmap.org without one
+                        AndroidUtilities.openGeoLocation(getParentActivity(), lat, lon);
                     } catch (Exception e) {
                         FileLog.e(e);
                     }
@@ -450,8 +466,16 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
         SimpleActionBarMenu menu = simpleActionBar.createMenu();
         mapTypeButton = menu.addItem(0, R.drawable.msg_map_type);
         mapTypeButton.addSubItem(map_list_menu_map, R.drawable.msg_map, getString(R.string.Map));
-        mapTypeButton.addSubItem(map_list_menu_satellite, R.drawable.msg_satellite, getString(R.string.Satellite));
-        mapTypeButton.addSubItem(map_list_menu_hybrid, R.drawable.msg_hybrid, getString(R.string.Hybrid));
+        // OperaGram: the OSM map has no satellite/hybrid tiles; with only "Map" left the button is hidden
+        if (ApplicationLoader.getMapsProvider().supportsMapType(IMapsProvider.MAP_TYPE_SATELLITE)) {
+            mapTypeButton.addSubItem(map_list_menu_satellite, R.drawable.msg_satellite, getString(R.string.Satellite));
+        }
+        if (ApplicationLoader.getMapsProvider().supportsMapType(IMapsProvider.MAP_TYPE_HYBRID)) {
+            mapTypeButton.addSubItem(map_list_menu_hybrid, R.drawable.msg_hybrid, getString(R.string.Hybrid));
+        }
+        if (!ApplicationLoader.getMapsProvider().supportsMapType(IMapsProvider.MAP_TYPE_SATELLITE) && !ApplicationLoader.getMapsProvider().supportsMapType(IMapsProvider.MAP_TYPE_HYBRID)) {
+            mapTypeButton.setVisibility(View.GONE);
+        }
         mapTypeButton.setContentDescription(getString(R.string.AccDescrMoreOptions));
         if (chatLocation != null) {
             simpleActionBar.setTitle(getString(R.string.ChatLocation));
@@ -485,6 +509,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                     @Override
                     public void onSearchExpand() {
                         searching = true;
+                        showNearbyPlaces();
                     }
 
                     @Override
@@ -525,6 +550,10 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                             searchListView.setVisibility(View.VISIBLE);
                             searchInProgress = searchAdapter.getItemCount() == 0;
                         } else {
+                            // OperaGram: with no text the places around the map's center are listed, if the server has them
+                            if (showNearbyPlaces()) {
+                                return;
+                            }
                             if (otherItem != null) {
                                 otherItem.setVisibility(View.VISIBLE);
                             }
@@ -535,6 +564,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                         }
                         updateEmptyView();
                         updateMapSnapshotRunning();
+                        searchAdapter.setPlacesLocation(getPlacesCenter());
                         searchAdapter.searchDelayed(text);
                     }
                 });
@@ -579,11 +609,23 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                 try {
                     double lat = messageObject.messageOwner.media.geo.lat;
                     double lon = messageObject.messageOwner.media.geo._long;
-                    getParentActivity().startActivity(new Intent(android.content.Intent.ACTION_VIEW, Uri.parse("geo:" + lat + "," + lon + "?q=" + lat + "," + lon)));
+                    // OperaGram: any maps app, or openstreetmap.org without one
+                    AndroidUtilities.openGeoLocation(getParentActivity(), lat, lon);
                 } catch (Exception e) {
                     FileLog.e(e);
                 }
             });
+        }
+
+        // the header has no background over the map: the title on a glass pill of the buttons' height
+        final SimpleTextView titleView = simpleActionBar.getTitleTextView();
+        if (titleView != null) {
+            titleView.setBackground(getBaseSimpleGlass().factory.create(titleView)
+                .setColorProvider(BlurredBackgroundProviderImpl.simpleActionBar(getResourceProvider()))
+                .setRadius(dp(MAP_BUTTON_DP / 2f)));
+            final Paint.FontMetricsInt metrics = titleView.getTextPaint().getFontMetricsInt();
+            final int vertical = Math.max(0, (dp(MAP_BUTTON_DP) - (metrics.descent - metrics.ascent)) / 2);
+            titleView.setPadding(dp(18), vertical, dp(18), vertical);
         }
 
         locationButton = new ImageView(context);
@@ -1029,8 +1071,11 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
         // under the list: the list's sheet is frosted glass over the map
         frameLayout.addView(mapViewClip, frameLayout.indexOfChild(listView), LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.LEFT | Gravity.TOP));
 
-        mapView = ApplicationLoader.getMapsProvider().onCreateMapView(context);
+        // OperaGram: the map of this account (its server's tiles)
+        mapView = ApplicationLoader.getMapsProvider().onCreateMapView(context, currentAccount);
         mapView.getView().setAlpha(0f);
+        // OperaGram: a map drawn as a plain view (OSM) is captured again for the glass when it redraws
+        mapView.setOnRedrawListener(this::pokeMapSnapshot);
         mapView.setOnDispatchTouchEventInterceptor((ev, origMethod) -> {
             pokeMapSnapshot();
             MotionEvent eventToRecycle = null;
@@ -1161,6 +1206,10 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                     super.notifyDataSetChanged();
                 }
             };
+            if ((locationType == LOCATION_TYPE_SEND || locationType == LOCATION_TYPE_SEND_WITH_LIVE) && delegate != null) {
+                // OperaGram: places from the server's venue bot (none on official Telegram)
+                searchAdapter.setPlacesSearch(currentAccount);
+            }
             searchAdapter.setDelegate(locations -> {
                 searchInProgress = false;
                 updateEmptyView();
@@ -1176,6 +1225,22 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
             });
             searchListView.setOnItemClickListener((view, position) -> {
                 TLRPC.TL_messageMediaVenue object = searchAdapter.getItem(position);
+                if (BaseLocationAdapter.isPlace(object)) {
+                    // OperaGram: a place from the venue bot is sent as a venue
+                    if (delegate == null) {
+                        return;
+                    }
+                    if (parentFragment != null && parentFragment.isInScheduleMode()) {
+                        AlertsCreator.createScheduleDatePickerDialog(getParentActivity(), parentFragment.getDialogId(), (notify, scheduleDate, scheduleRepeatPeriod) -> {
+                            delegate.didSelectLocation(object, locationType, notify, scheduleDate, 0);
+                            finishFragment();
+                        });
+                    } else {
+                        delegate.didSelectLocation(object, locationType, true, 0, 0);
+                        finishFragment();
+                    }
+                    return;
+                }
                 // a found address only moves the pin, it is sent or saved as the selected location
                 if (object != null && object.icon != null && this.map != null) {
                     userLocationMoved = true;
@@ -1355,6 +1420,17 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                 canvas.translate(captureRect.left, captureRect.top);
                 mapTexture.draw(canvas);
                 canvas.restore();
+            } else if (mapDrawsAsView) {
+                // OperaGram: the OSM map is a plain view, drawn into the capture as it is
+                captureRect.set(map.getX(), map.getY(), map.getX() + map.getWidth(), map.getY() + map.getHeight());
+                if (map.getAlpha() < 1f) {
+                    canvas.saveLayerAlpha(captureRect, (int) (255 * map.getAlpha()));
+                } else {
+                    canvas.save();
+                }
+                canvas.translate(map.getX(), map.getY());
+                map.draw(canvas);
+                canvas.restore();
             } else if (mapSnapshot != null) {
                 captureRect.set(map.getX(), map.getY(), map.getX() + map.getWidth(), map.getY() + map.getHeight());
                 mapSnapshot.draw(canvas, captureRect, map.getAlpha());
@@ -1405,6 +1481,10 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
      */
     private void pokeMapSnapshot() {
         if (mapSnapshot == null || mapView == null) {
+            return;
+        }
+        if (mapDrawsAsView) {
+            glassEngine.invalidate();
             return;
         }
         if ((mapTexture == null || !mapTexture.isAttachedToWindow()) && !mapSnapshot.hasSurface()) {
@@ -1466,9 +1546,15 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
     private void attachMapSurface() {
         final View map = mapView.getView();
         mapTexture = findChild(map, TextureView.class);
-        mapSnapshot.setSurface(mapTexture == null ? findChild(map, SurfaceView.class) : null);
+        final SurfaceView surface = mapTexture == null ? findChild(map, SurfaceView.class) : null;
+        mapSnapshot.setSurface(surface);
         if (mapTexture != null) {
             listenMapTexture();
+        }
+        // OperaGram: a ready map with neither (OSM) draws as a view: not looked for again on every move
+        if (mapTexture == null && surface == null && this.map != null) {
+            mapDrawsAsView = true;
+            glassEngine.invalidate();
         }
         updateMapSnapshotRunning();
     }
@@ -1478,7 +1564,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
             return;
         }
         final View map = mapView.getView();
-        mapSnapshot.setRunning(mapTexture == null && onResumeCalled && !isFinishing() && mapViewClip != null && mapViewClip.getVisibility() == View.VISIBLE
+        mapSnapshot.setRunning(mapTexture == null && !mapDrawsAsView && onResumeCalled && !isFinishing() && mapViewClip != null && mapViewClip.getVisibility() == View.VISIBLE
             && map.getParent() != null && map.getVisibility() == View.VISIBLE);
     }
 
@@ -1667,6 +1753,43 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
         }
     }
 
+    /** OperaGram: where to look for places, the map's center once the user has moved it, else the user's location. */
+    private Location getPlacesCenter() {
+        if (userLocationMoved && userLocation != null) {
+            return userLocation;
+        }
+        return myLocation;
+    }
+
+    /**
+     * OperaGram: the search opened with no text lists the places around the map's center, from the server's venue bot
+     * (see LocationActivitySearchAdapter.setPlacesSearch). False when there are none to look for.
+     */
+    private boolean showNearbyPlaces() {
+        if (searchAdapter == null || searchListView == null || !searchAdapter.isPlacesSearchAvailable()) {
+            return false;
+        }
+        final Location center = getPlacesCenter();
+        if (center == null) {
+            return false;
+        }
+        searchAdapter.setPlacesLocation(center);
+        if (otherItem != null) {
+            otherItem.setVisibility(View.GONE);
+        }
+        listView.setVisibility(View.GONE);
+        mapViewClip.setVisibility(View.GONE);
+        if (searchListView.getAdapter() != searchAdapter) {
+            searchListView.setAdapter(searchAdapter);
+        }
+        searchListView.setVisibility(View.VISIBLE);
+        searchAdapter.searchNearbyPlaces();
+        searchInProgress = searchAdapter.getItemCount() == 0;
+        updateEmptyView();
+        updateMapSnapshotRunning();
+        return true;
+    }
+
     private void updateEmptyView() {
         if (searching) {
             if (searchInProgress) {
@@ -1712,8 +1835,12 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                 BitmapShader shader = new BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
                 Matrix matrix = new Matrix();
                 float scale = dp(50) / (float) bitmap.getWidth();
-                matrix.postTranslate(dp(6), dp(6));
+                // scale first: posting the translate before it scaled the offset along with the
+                // photo, so the photo was displaced inside the circle it is clipped to — by how
+                // much and which way depended on the size of the thumbnail that happened to be
+                // loaded — and the drawable underneath showed through along two of the edges
                 matrix.postScale(scale, scale);
+                matrix.postTranslate(dp(6), dp(6));
                 roundPaint.setShader(shader);
                 shader.setLocalMatrix(matrix);
                 bitmapRect.set(dp(6), dp(6), dp(50 + 6), dp(50 + 6));
@@ -1940,7 +2067,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                 Bitmap bitmap = createUserBitmap(liveLocation);
                 if (bitmap != null) {
                     options.icon(bitmap);
-                    options.anchor(0.5f, 0.907f);
+                    options.anchor(0.5f, USER_PIN_ANCHOR_Y);
                     liveLocation.marker = map.addMarker(options);
 
                     if (!UserObject.isUserSelf(liveLocation.user)) {
@@ -2000,7 +2127,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
             Bitmap bitmap = createUserBitmap(liveLocation);
             if (bitmap != null) {
                 options.icon(bitmap);
-                options.anchor(0.5f, 0.907f);
+                options.anchor(0.5f, USER_PIN_ANCHOR_Y);
                 liveLocation.marker = map.addMarker(options);
 
                 if (!UserObject.isUserSelf(liveLocation.user)) {
@@ -2064,11 +2191,6 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
             }
         }
 
-        try {
-            map.setMyLocationEnabled(true);
-        } catch (Exception e) {
-            FileLog.e(e, false);
-        }
         map.getUiSettings().setMyLocationButtonEnabled(false);
         map.getUiSettings().setZoomControlsEnabled(false);
         map.getUiSettings().setCompassEnabled(false);
@@ -2097,16 +2219,13 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
                 }
             }
         });
-        map.setOnMyLocationChangeListener(location -> {
-            positionMarker(location);
-            getLocationController().setMapLocation(location, isFirstLocation);
-            isFirstLocation = false;
-        });
         map.setOnMarkerClickListener(marker -> true);
         map.setOnCameraMoveListener(() -> {
             pokeMapSnapshot();
         });
         positionMarker(myLocation = getLastLocation());
+        startCompass();
+        startLocationUpdates();
 
         if (checkGpsEnabled && getParentActivity() != null) {
             checkGpsEnabled = false;
@@ -2430,7 +2549,109 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
         if (proximityCircle != null) {
             proximityCircle.setCenter(new IMapsProvider.LatLng(myLocation.getLatitude(), myLocation.getLongitude()));
         }
+        if (compassHeading != null) {
+            compassHeading.setLocation(myLocation);
+        }
+        updateMyDirectionMarker(true);
         updateShowAllButton();
+    }
+
+    private void startCompass() {
+        if (map == null || !onResumeCalled) {
+            return;
+        }
+        if (compassHeading == null) {
+            if (!CompassHeading.isSupported()) {
+                return;
+            }
+            compassHeading = new CompassHeading(heading -> updateMyDirectionMarker(false));
+        }
+        compassHeading.setLocation(myLocation);
+        compassHeading.start();
+    }
+
+    private void stopCompass() {
+        if (compassHeading != null) {
+            compassHeading.stop();
+        }
+    }
+
+    /**
+     * My own position: the same pair of icons every other live location on the map carries — the
+     * cone when there is a direction to show, the bare dot when there is not. The difference is
+     * where the angle comes from: other people's cones are turned by the heading their client sent
+     * along with the location, mine is turned by this device's compass, in real time. The compass
+     * stays here and is not sent anywhere.
+     */
+    private void updateMyDirectionMarker(boolean positionChanged) {
+        if (map == null || myLocation == null) {
+            return;
+        }
+        final boolean hasRotation = compassHeading != null && compassHeading.hasHeading();
+        try {
+            if (myDirectionMarker == null) {
+                final IMapsProvider.IMarkerOptions options = ApplicationLoader.getMapsProvider().onCreateMarkerOptions()
+                    .position(new IMapsProvider.LatLng(myLocation.getLatitude(), myLocation.getLongitude()))
+                    .flat(true)
+                    .anchor(0.5f, 0.5f)
+                    .icon(hasRotation ? R.drawable.map_pin_cone2 : R.drawable.map_pin_circle);
+                myDirectionMarker = map.addMarker(options);
+                myHasRotation = hasRotation;
+            } else if (positionChanged) {
+                myDirectionMarker.setPosition(new IMapsProvider.LatLng(myLocation.getLatitude(), myLocation.getLongitude()));
+            }
+            if (myDirectionMarker == null) {
+                return;
+            }
+            if (hasRotation != myHasRotation) {
+                myDirectionMarker.setIcon(hasRotation ? R.drawable.map_pin_cone2 : R.drawable.map_pin_circle);
+                myHasRotation = hasRotation;
+            }
+            myDirectionMarker.setRotation(hasRotation ? compassHeading.getHeading() : 0);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    /**
+     * Location updates used to come from the map's own my-location layer, which also drew the dot
+     * and turned it into a chevron while moving. The direction on my point is the compass now, so
+     * the layer is off and the updates are ours.
+     */
+    private void startLocationUpdates() {
+        if (!onResumeCalled || locationDenied) {
+            return;
+        }
+        if (locationListener == null) {
+            locationRequest = ApplicationLoader.getLocationServiceProvider().onCreateLocationRequest();
+            locationRequest.setPriority(ILocationServiceProvider.PRIORITY_HIGH_ACCURACY);
+            locationRequest.setInterval(1000);
+            locationRequest.setFastestInterval(1000);
+            locationListener = location -> {
+                if (location == null) {
+                    return;
+                }
+                positionMarker(location);
+                getLocationController().setMapLocation(location, isFirstLocation);
+                isFirstLocation = false;
+            };
+        }
+        try {
+            ApplicationLoader.getLocationServiceProvider().requestLocationUpdates(locationRequest, locationListener);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
+    }
+
+    private void stopLocationUpdates() {
+        if (locationListener == null) {
+            return;
+        }
+        try {
+            ApplicationLoader.getLocationServiceProvider().removeLocationUpdates(locationListener);
+        } catch (Exception e) {
+            FileLog.e(e);
+        }
     }
 
     public void setMessageObject(MessageObject message) {
@@ -2668,13 +2889,7 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
             if (adapter != null) {
                 adapter.setMyLocationDenied(locationDenied, false);
             }
-            if (map != null) {
-                try {
-                    map.setMyLocationEnabled(true);
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            }
+            startLocationUpdates();
         } else if (id == NotificationCenter.locationPermissionDenied) {
             locationDenied = true;
             if (adapter != null) {
@@ -2783,6 +2998,8 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
             undoView[0].hide(true, 0);
         }
         onResumeCalled = false;
+        stopCompass();
+        stopLocationUpdates();
         updateMapSnapshotRunning();
     }
 
@@ -2875,14 +3092,9 @@ public class LocationActivity extends BaseFragment implements NotificationCenter
             }
         }
         onResumeCalled = true;
+        startCompass();
+        startLocationUpdates();
         pokeMapSnapshot();
-        if (map != null) {
-            try {
-                map.setMyLocationEnabled(true);
-            } catch (Exception e) {
-                FileLog.e(e);
-            }
-        }
         fixLayoutInternal(true);
         if (disablePermissionCheck()) {
             checkPermission = false;

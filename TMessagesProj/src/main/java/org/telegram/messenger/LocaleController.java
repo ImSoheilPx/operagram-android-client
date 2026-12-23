@@ -39,6 +39,7 @@ import androidx.annotation.StringRes;
 import org.telegram.utils.localization.Localization;
 import org.telegram.localization.LocalizationUtils;
 import org.telegram.messenger.time.FastDateFormat;
+import org.telegram.operagram.AnonymousNumbers;
 import org.telegram.operagram.OperagramServers;
 import org.telegram.tgnet.Vector;
 import org.telegram.ui.Components.TypefaceSpan;
@@ -792,6 +793,10 @@ public class LocaleController {
             return "\uD83D\uDEF0";
         } else if (countryCode.equals("XV")){
             return "\uD83C\uDF0D";
+        } else if (AnonymousNumbers.ISO2.equals(countryCode)) {
+            // OperaGram +0: callers that can draw images show our flag via
+            // AnonymousNumbers.flagText; elsewhere a white flag, not "X O".
+            return AnonymousNumbers.FALLBACK_FLAG;
         }
 
         int base = 0x1F1A5;
@@ -869,8 +874,18 @@ public class LocaleController {
     // unrelated version-based refresh happened to fire. null means not yet checked.
     private String lastActiveServerScope;
 
+    // OperaGram: the langpack is app-wide but servers differ (an OperaGram server says
+    // "OperaGram" where Telegram says "Telegram"), so only the selected account's server
+    // may update it. Background accounts are ignored; switching accounts reloads the pack.
+    private static boolean isLangpackAccount(int account) {
+        return account == UserConfig.selectedAccount;
+    }
+
     public void checkUpdateForCurrentRemoteLocale(int currentAccount, int version, int baseVersion) {
         if (currentLocaleInfo == null || !currentLocaleInfo.isRemote() && !currentLocaleInfo.isUnofficial()) {
+            return;
+        }
+        if (!isLangpackAccount(currentAccount)) {
             return;
         }
         if (currentLocaleInfo.hasBaseLang()) {
@@ -939,7 +954,7 @@ public class LocaleController {
 
     public void checkForcePatchLangpack(int currentAccount, Runnable ifDone) {
         String lng = LocaleController.getCurrentLanguageName();
-        boolean shouldPatch = MessagesController.getInstance(currentAccount).checkResetLangpack > 0 && !MessagesController.getGlobalMainSettings().getBoolean("langpack_patched" + lng, false) && !patching;
+        boolean shouldPatch = MessagesController.getInstance(currentAccount).config.checkResetLangpack.get() > 0 && !MessagesController.getGlobalMainSettings().getBoolean("langpack_patched" + lng, false) && !patching;
         if (shouldPatch) {
             patching = true;
             reloadCurrentRemoteLocale(currentAccount, null, true, () -> AndroidUtilities.runOnUIThread(() -> {
@@ -1622,6 +1637,7 @@ public class LocaleController {
             if (value == null) {
                 value = getInstance().getLocalizedString(key + "_other");
             }
+            value = getInstance().operagramBrand(param, 0, value);
             value = value.replace("%d", "%1$s");
             value = value.replace("%1$d", "%1$s");
 
@@ -3122,6 +3138,13 @@ public class LocaleController {
 
     // requested is true for the answer to our own getDifference / getLangPack
     private void saveRemoteLocaleStrings(LocaleInfo localeInfo, final TLRPC.TL_langPackDifference difference, int currentAccount, boolean requested, Runnable onDone) {
+        if (!isLangpackAccount(currentAccount)) {
+            FileLog.d("saveRemoteLocaleStrings: account " + currentAccount + " is not selected, ignore");
+            if (onDone != null) {
+                onDone.run();
+            }
+            return;
+        }
         if (difference == null || difference.strings.isEmpty() || localeInfo == null || localeInfo.isLocal()) {
             FileLog.d("saveRemoteLocaleStrings: empty difference=" + (difference == null || difference.strings.isEmpty()) + "; locale is local or null=" + (localeInfo == null || localeInfo.isLocal()));
             if (difference != null && localeInfo != null && !localeInfo.isLocal() && difference.from_version != 0) {
@@ -3406,7 +3429,7 @@ public class LocaleController {
     }
 
     public void loadRemoteLanguages(final int currentAccount, boolean applyCurrent) {
-        if (!shouldUseCloudLangPack()) {
+        if (!shouldUseCloudLangPack() || !isLangpackAccount(currentAccount)) {
             return;
         }
         if (loadingRemoteLanguages) {
@@ -3510,7 +3533,8 @@ public class LocaleController {
         final long now = SystemClock.elapsedRealtime();
         // requests wait for the network, so only give up on one that never called back for long
         final boolean stale = inFlight != null && now - inFlight.startTime >= 5 * 60_000;
-        if (inFlight != null && !stale && (inFlight.full || !full)) {
+        // a request of another account (the one selected before a switch) is not shared
+        if (inFlight != null && !stale && inFlight.account == account && (inFlight.full || !full)) {
             FileLog.d("applyRemoteLanguage " + key + " is already loading" + (inFlight.full ? " the whole langpack" : "") + ", wait for it");
             inFlight.waiters.add(onDone);
             return null;
@@ -3554,6 +3578,13 @@ public class LocaleController {
         }
         if (!shouldUseCloudLangPack()) {
             // Cloud language packs are disabled — never fetch from the server.
+            if (onDone != null) {
+                onDone.run();
+            }
+            return 0;
+        }
+        if (!isLangpackAccount(currentAccount)) {
+            FileLog.d("applyRemoteLanguage: account " + currentAccount + " is not selected, ignore");
             if (onDone != null) {
                 onDone.run();
             }
@@ -4548,7 +4579,7 @@ public class LocaleController {
 
     // patch to force reinstalling of langpack in case some strings are missing after 9.0
     private boolean shouldReinstallLangpack(String lng) {
-        int mustBeCount = MessagesController.getInstance(UserConfig.selectedAccount).checkResetLangpack;
+        int mustBeCount = MessagesController.getInstance(UserConfig.selectedAccount).config.checkResetLangpack.get();
         if (mustBeCount <= 0) {
             return false;
         }
@@ -4656,9 +4687,11 @@ public class LocaleController {
     public static CharSequence getCountryWithFlag(String code, int textSizeDp, int fragmentResId) {
         final SpannableStringBuilder sb = new SpannableStringBuilder();
         final String flag = LocaleController.getLanguageFlag(code);
+        final TextPaint paint = new TextPaint();
+        paint.setTextSize(dp(textSizeDp));
 
         if (!TextUtils.isEmpty(flag)) {
-            sb.append(flag).append(" ");
+            sb.append(AnonymousNumbers.flagText(code, flag, paint.getFontMetricsInt())).append(" ");
         }
 
         String countryName = getCountryName(code, fragmentResId);
@@ -4668,8 +4701,6 @@ public class LocaleController {
             sb.append(code);
         }
 
-        final TextPaint paint = new TextPaint();
-        paint.setTextSize(dp(textSizeDp));
         return Emoji.replaceEmoji(sb, paint.getFontMetricsInt(), true);
     }
 
@@ -4680,6 +4711,9 @@ public class LocaleController {
     public static String getCountryName(String code, int fragmentResId) {
         if (code != null && code.equalsIgnoreCase("ft")) {
             return LocaleController.getString(fragmentResId);
+        }
+        if (AnonymousNumbers.isCountry(code)) {
+            return AnonymousNumbers.DEFAULT_NAME;
         }
         try {
             return new Locale("", code).getDisplayCountry(LocaleController.getInstance().getCurrentLocale());
@@ -4821,8 +4855,98 @@ public class LocaleController {
         return localizationInternal.getByResName(key);
     }
 
+    // OperaGram: every string template handed out (getString, formatString, formatSpannable,
+    // getPluralString, formatPluralString*) names the selected account's server instead of
+    // "Telegram" when that account is not on official Telegram ("Telegram Business" ->
+    // "OperaGram Business"), with the server's exceptions (links, technical ids, keys that mean
+    // Telegram the company): OperagramServers.brandAppText. Templates are rewritten before
+    // formatting, so arguments (user names etc.) are never touched.
     @Nullable
     private String getStringV2(String key, @StringRes int stringRes, String fallback) {
+        return operagramBrand(key, stringRes, getStringV2Raw(key, stringRes, fallback));
+    }
+
+    /**
+     * OperaGram: {@code value} (the template of {@code key} / {@code res}) branded for the selected
+     * account. No work for a Telegram account or a text without the product name; never calls
+     * getInstance(), so it is safe while the instance is being built.
+     */
+    String operagramBrand(String key, @StringRes int res, String value) {
+        if (value == null || value.isEmpty()) {
+            return value;
+        }
+        final String brand = OperagramServers.brandNameForAccount(UserConfig.selectedAccount);
+        if (brand == null) {
+            return value;
+        }
+        return OperagramServers.brandAppText(brand, key, res, value, operagramPaidProductLabelsToBrand());
+    }
+
+    private static final class PaidProductLabels {
+        final Localization external, internal;
+        final String[] labels;
+        // The labels again, null where the server's own pack provides the label: that one is
+        // already named the server's way (its Premium/Stars name) and must not be renamed.
+        final String[] toBrand;
+
+        PaidProductLabels(Localization external, Localization internal, String premium, String stars, boolean premiumFromServer, boolean starsFromServer) {
+            this.external = external;
+            this.internal = internal;
+            this.labels = new String[] { premium, stars };
+            this.toBrand = new String[] { premiumFromServer ? null : premium, starsFromServer ? null : stars };
+        }
+    }
+    private volatile PaidProductLabels paidProductLabels;
+
+    /**
+     * OperaGram: the current language's unbranded TelegramPremium / TelegramStars labels,
+     * {premium, stars}; cached until the language tables are replaced. Shared array: do not modify.
+     */
+    public String[] operagramPaidProductLabels() {
+        return operagramPaidProductLabelsCache().labels;
+    }
+
+    /** OperaGram: {@link #operagramPaidProductLabels}, null where the label comes from the server's pack. */
+    private String[] operagramPaidProductLabelsToBrand() {
+        return operagramPaidProductLabelsCache().toBrand;
+    }
+
+    private PaidProductLabels operagramPaidProductLabelsCache() {
+        PaidProductLabels c = paidProductLabels;
+        if (c == null || c.external != localizationExternal || c.internal != localizationInternal) {
+            final Localization external = localizationExternal;
+            final String premium = getStringV2Raw(null, R.string.TelegramPremium, null);
+            final String stars = getStringV2Raw(null, R.string.TelegramStars, null);
+            final Context context = ApplicationLoader.applicationContext;
+            final boolean premiumFromServer = BuildVars.USE_CLOUD_STRINGS && external.getByResNameOrResId(context, null, R.string.TelegramPremium) != null;
+            final boolean starsFromServer = BuildVars.USE_CLOUD_STRINGS && external.getByResNameOrResId(context, null, R.string.TelegramStars) != null;
+            c = new PaidProductLabels(external, localizationInternal,
+                TextUtils.isEmpty(premium) ? "Telegram Premium" : premium,
+                TextUtils.isEmpty(stars) ? "Telegram Stars" : stars,
+                premiumFromServer, starsFromServer);
+            paidProductLabels = c;
+        }
+        return c;
+    }
+
+    @Nullable
+    /**
+     * OperaGram: the string bundled with the app for the current language (values-xx, else
+     * values), ignoring any cloud langpack and the per-server brand rewrite. For the intro
+     * slides: they are shown before any account exists, and a cached pack (Telegram's, or an
+     * older server's) would put Telegram's slide texts over our slide icons.
+     */
+    public static String owpgGetBundledString(String key, @StringRes int res) {
+        final LocaleController instance = getInstance();
+        instance.checkLocalizationInternal();
+        String value = instance.localizationInternal.getByResNameOrResId(ApplicationLoader.applicationContext, key, res);
+        if (value == null) {
+            value = ApplicationLoader.applicationContext.getString(res);
+        }
+        return value;
+    }
+
+    private String getStringV2Raw(String key, @StringRes int stringRes, String fallback) {
         final Context context = ApplicationLoader.applicationContext;
         String value;
 

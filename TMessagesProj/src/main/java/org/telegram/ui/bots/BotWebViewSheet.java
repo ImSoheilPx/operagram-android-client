@@ -913,7 +913,7 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
         fullscreenButtons = new BotFullscreenButtons(getContext());
         fullscreenButtons.setAlpha(0f);
         fullscreenButtons.setVisibility(View.GONE);
-        fullscreenBlur = !MessagesController.getInstance(currentAccount).disableBotFullscreenBlur && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH;
+        fullscreenBlur = !MessagesController.getInstance(currentAccount).config.disableBotFullscreenBlur.get() && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH;
         fullscreenButtons.setParentRenderNode(fullscreenBlur ? swipeContainer.getRenderNode() : null);
         windowView.addView(fullscreenButtons, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.MATCH_PARENT, Gravity.FILL));
         fullscreenButtons.setOnCloseClickListener(() -> {
@@ -1029,6 +1029,13 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
             }
         }
         return false;
+    }
+
+    // OperaGram: a guard bot's decision can be another page (joinChatBotResultWebView): it opens in the same sheet.
+    public void loadGuardBotUrl(String url) {
+        if (webViewContainer != null && url != null) {
+            webViewContainer.loadUrl(currentAccount, url, false);
+        }
     }
 
     private void relayout() {
@@ -1838,7 +1845,7 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
                 MediaDataController.getInstance(currentAccount).installShortcut(botId, MediaDataController.SHORTCUT_TYPE_ATTACHED_BOT);
             })
             .addIf(onVerifiedAge == null && !fakeWebView, R.drawable.menu_intro, LocaleController.getString(R.string.BotWebViewToS), () -> {
-                Browser.openUrl(getContext(), LocaleController.getString(R.string.BotWebViewToSLink));
+                Browser.openUrl(getContext(), org.telegram.operagram.OperagramServers.termsUrl(LocaleController.getString(R.string.BotWebViewToSLink)));
             })
             .addIf(onVerifiedAge == null && !fakeWebView, R.drawable.msg_report, LocaleController.getString(R.string.BotWebViewReportBot), () -> {
                 ReportBottomSheet.openChat(currentAccount, getContext(), BulletinFactory.of(Bulletin.BulletinWindow.make(getContext()), resourcesProvider), botId);
@@ -2342,7 +2349,7 @@ public class BotWebViewSheet extends Dialog implements NotificationCenter.Notifi
     public void setFullscreen(boolean fullscreen, boolean animated, boolean blur) {
         if (this.fullscreen == fullscreen) return;
         this.fullscreen = fullscreen;
-        this.fullscreenBlur = blur && !MessagesController.getInstance(currentAccount).disableBotFullscreenBlur && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH;
+        this.fullscreenBlur = blur && !MessagesController.getInstance(currentAccount).config.disableBotFullscreenBlur.get() && SharedConfig.getDevicePerformanceClass() >= SharedConfig.PERFORMANCE_CLASS_HIGH;
         if (fullscreenAnimator != null) {
             fullscreenAnimator.cancel();
         }

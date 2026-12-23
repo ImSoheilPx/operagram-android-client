@@ -8,6 +8,7 @@
 
 package org.telegram.ui;
 
+import org.telegram.messenger.simbinding.SimBindController;
 import static org.telegram.messenger.AndroidUtilities.dp;
 import static org.telegram.messenger.AndroidUtilities.replaceArrows;
 import static org.telegram.messenger.AndroidUtilities.replaceSingleTag;
@@ -147,6 +148,7 @@ import org.telegram.messenger.SRPHelper;
 import org.telegram.messenger.SharedConfig;
 import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.Utilities;
+import org.telegram.operagram.AnonymousNumbers;
 import org.telegram.operagram.EmailSignupPhone;
 import org.telegram.operagram.OperagramServers;
 import org.telegram.tgnet.ConnectionsManager;
@@ -579,6 +581,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         return super.onFragmentCreate();
     }
 
+    private Space statusBarSpacer;
     private View cachedFragmentView;
     @Override
     public View createView(Context context) {
@@ -636,6 +639,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                     marginLayoutParams.topMargin = AndroidUtilities.dp(16) + statusBarHeight;
                 }
 
+                if (statusBarSpacer.getMinimumHeight() != statusBarHeight) {
+                    statusBarSpacer.setMinimumHeight(statusBarHeight);
+                }
+
                 if (measureKeyboardHeight() > AndroidUtilities.dp(20) && keyboardView.getVisibility() != GONE && !isCustomKeyboardForceDisabled() && !customKeyboardWasVisible) {
                     if (keyboardAnimator != null) {
                         keyboardAnimator.cancel();
@@ -673,9 +680,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         keyboardLinearLayout.setOrientation(LinearLayout.VERTICAL);
         scrollView.addView(keyboardLinearLayout, LayoutHelper.createScroll(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.LEFT));
 
-        Space spacer = new Space(context);
-        spacer.setMinimumHeight(AndroidUtilities.isTablet() ? 0 : AndroidUtilities.statusBarHeight);
-        keyboardLinearLayout.addView(spacer);
+        statusBarSpacer = new Space(context);
+        statusBarSpacer.setMinimumHeight(AndroidUtilities.isTablet() ? 0 : AndroidUtilities.statusBarHeight);
+        keyboardLinearLayout.addView(statusBarSpacer);
         slideViewsContainer = new FrameLayout(context) {
             @Override
             protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
@@ -1699,7 +1706,54 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     private boolean pendingSwitchingAccount;
 
+    /**
+     * OperaGram: the stock "already logged in" check runs before auth.sendCode and
+     * compares phone numbers (PhoneView), so it never catches an account reached by
+     * email (EmailSignupView sends a synthetic number) or by any other route. After
+     * authorization the user id is known: if that user is already signed in on
+     * another local account on the same server, switch to it instead of keeping a
+     * second copy, and log the new session out (best effort). Returns true if handled.
+     */
+    private boolean switchToExistingAccountIfDuplicate(TLRPC.TL_auth_authorization res) {
+        if (activityMode != MODE_LOGIN || res == null || res.user == null || !(getParentActivity() instanceof LaunchActivity)) {
+            return false;
+        }
+        final boolean testBackend = ConnectionsManager.getInstance(currentAccount).isTestBackend();
+        for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
+            if (a == currentAccount) {
+                continue;
+            }
+            UserConfig userConfig = UserConfig.getInstance(a);
+            if (!userConfig.isClientActivated() || userConfig.getClientUserId() != res.user.id) {
+                continue;
+            }
+            if (ConnectionsManager.getInstance(a).isTestBackend() != testBackend || !OperagramServers.sameAccountServer(a, currentAccount)) {
+                continue;
+            }
+            final int newSlot = currentAccount;
+            final ConnectionsManager connectionsManager = ConnectionsManager.getInstance(newSlot);
+            connectionsManager.sendRequest(new TLRPC.TL_auth_logOut(), (response, error) -> connectionsManager.cleanup(false),
+                    ConnectionsManager.RequestFlagWithoutLogin | ConnectionsManager.RequestFlagFailOnServerErrors);
+            OperagramServers.clearServerForAccount(newSlot);
+            clearCurrentState();
+            needHideProgress(false);
+            if (getContext() != null) {
+                Toast.makeText(getContext(), getString(R.string.AccountAlreadyLoggedIn), Toast.LENGTH_LONG).show();
+            }
+            newAccount = false;
+            if (UserConfig.selectedAccount != a) {
+                ((LaunchActivity) getParentActivity()).switchToAccount(a, true);
+            }
+            finishFragment();
+            return true;
+        }
+        return false;
+    }
+
     private void onAuthSuccess(TLRPC.TL_auth_authorization res, boolean afterSignup) {
+        if (switchToExistingAccountIfDuplicate(res)) {
+            return;
+        }
         MessagesController.getInstance(currentAccount).cleanup();
         ConnectionsManager.getInstance(currentAccount).setUserId(res.user.id);
         UserConfig.getInstance(currentAccount).clearConfig();
@@ -1715,6 +1769,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         ContactsController.getInstance(currentAccount).checkAppAccount();
         MessagesController.getInstance(currentAccount).checkPromoInfo(true);
         ConnectionsManager.getInstance(currentAccount).updateDcSettings();
+        SimBindController.getInstance(currentAccount).onLogin();
         MessagesController.getInstance(currentAccount).loadAppConfig();
         MessagesController.getInstance(currentAccount).loadWebBrowserConfig();
         MessagesController.getInstance(currentAccount).checkPeerColors(false);
@@ -2143,10 +2198,19 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 return;
             }
 
+            if (getParentActivity() == null) {
+                return;
+            }
             nextPressed = true;
+            // The server sends the email before it answers auth.sendCode, so this
+            // can take several seconds. The floating button's spinner alone was
+            // easy to miss (18dp, fading in over 380 ms, next to an open system
+            // keyboard and a still-editable field), so it read as a hang: drop
+            // the keyboard and show a blocking spinner until the answer.
+            AndroidUtilities.hideKeyboard(emailField);
             TLRPC.TL_auth_sendCode sendCode = new TLRPC.TL_auth_sendCode();
-            sendCode.api_hash = BuildVars.APP_HASH;
-            sendCode.api_id = BuildVars.APP_ID;
+            sendCode.api_hash = org.telegram.operagram.OperagramServers.apiHashForAccount(currentAccount);
+            sendCode.api_id = org.telegram.operagram.OperagramServers.apiIdForAccount(currentAccount);
             sendCode.phone_number = encoded;
             sendCode.settings = new TLRPC.TL_codeSettings();
 
@@ -2155,8 +2219,18 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             params.putString("ephone", encoded);
             params.putString("phoneFormated", encoded);
 
+            final AlertDialog progressDialog = new AlertDialog(getParentActivity(), AlertDialog.ALERT_TYPE_SPINNER);
+            final boolean[] done = {false};
             int reqId = ConnectionsManager.getInstance(currentAccount).sendRequest(sendCode, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                if (done[0]) {
+                    return;
+                }
+                done[0] = true;
                 nextPressed = false;
+                try {
+                    progressDialog.dismiss();
+                } catch (Exception ignore) {
+                }
                 if (error == null) {
                     if (response instanceof TLRPC.TL_auth_sentCodeSuccess) {
                         final TLRPC.auth_Authorization auth = ((TLRPC.TL_auth_sentCodeSuccess) response).authorization;
@@ -2183,7 +2257,20 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 }
                 needHideProgress(false);
             }), ConnectionsManager.RequestFlagFailOnServerErrors | ConnectionsManager.RequestFlagWithoutLogin | ConnectionsManager.RequestFlagTryDifferentDc | ConnectionsManager.RequestFlagEnableUnauthorized);
-            needShowProgress(reqId);
+            // Same floating-button progress as PhoneView: floating type, no delay.
+            currentDoneType = DONE_TYPE_FLOATING;
+            needShowProgress(reqId, false);
+            // Tapping the spinner offers "Stop loading?"; Stop cancels the request
+            // (a cancelled request never calls back, so reset here).
+            progressDialog.setOnCancelListener(d -> {
+                if (done[0]) {
+                    return;
+                }
+                done[0] = true;
+                nextPressed = false;
+                needHideProgress(true);
+            });
+            showDialog(progressDialog);
         }
     }
 
@@ -2847,6 +2934,10 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                                     }
                                     countryWithCode.code = countryCode.country_code;
                                     countryWithCode.shortname = c.iso2;
+                                    if (AnonymousNumbers.isCountry(c.iso2)) {
+                                        // OperaGram +0: always the server's default_name, never a localized lookup.
+                                        countryWithCode.name = countryWithCode.defaultName = AnonymousNumbers.name(c.default_name);
+                                    }
 
                                     countriesArray.add(countryWithCode);
                                     List<CountrySelectActivity.Country> countryList = codesMap.get(countryCode.country_code);
@@ -2979,7 +3070,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         private String countryCodeForHint;
         private void setCountryHint(String code, CountrySelectActivity.Country country) {
             SpannableStringBuilder sb = new SpannableStringBuilder();
-            String flag = LocaleController.getLanguageFlag(country.shortname);
+            String flagStr = LocaleController.getLanguageFlag(country.shortname);
+            CharSequence flag = flagStr == null ? null : AnonymousNumbers.flagText(country.shortname, flagStr, countryButton.getCurrentView().getPaint().getFontMetricsInt());
             if (flag != null) {
                 sb.append(flag).append(" ");
                 sb.setSpan(new ReplacementSpan() {
@@ -3396,8 +3488,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 ConnectionsManager.getInstance(currentAccount).cleanup(false);
 
                 TLRPC.TL_auth_sendCode sendCode = new TLRPC.TL_auth_sendCode();
-                sendCode.api_hash = BuildVars.APP_HASH;
-                sendCode.api_id = BuildVars.APP_ID;
+                sendCode.api_hash = org.telegram.operagram.OperagramServers.apiHashForAccount(currentAccount);
+                sendCode.api_id = org.telegram.operagram.OperagramServers.apiIdForAccount(currentAccount);
                 sendCode.phone_number = phone;
                 sendCode.settings = settings;
                 req = sendCode;
@@ -3719,12 +3811,6 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
             }
             if (sim.phoneNumber != null) {
                 tableView.addRow(getString(R.string.FpnvConsentPhoneNumber), sim.phoneNumber.startsWith("+") ? PhoneFormat.getInstance().format(sim.phoneNumber) : sim.phoneNumber);
-            }
-            if (sim.countryName != null) {
-                tableView.addRow(getString(R.string.FpnvConsentCountry), sim.countryName);
-            }
-            if (sim.mccMnc != null) {
-                tableView.addRow(getString(R.string.FpnvConsentMccMnc), sim.mccMnc);
             }
             final FrameLayout tableContainer = new FrameLayout(context);
             tableContainer.addView(tableView, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, LayoutHelper.WRAP_CONTENT, Gravity.TOP | Gravity.FILL_HORIZONTAL, 24, 4, 24, 4));
@@ -9333,7 +9419,8 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         currentConnectionState = state;
         SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
         String proxyAddress = preferences.getString("proxy_ip", "");
-        final boolean proxyEnabled = preferences.getBoolean("proxy_enabled", false) && !TextUtils.isEmpty(proxyAddress);
+        // OperaGram: an account on a non-Telegram server goes direct past an MTProto proxy.
+        final boolean proxyEnabled = preferences.getBoolean("proxy_enabled", false) && !TextUtils.isEmpty(proxyAddress) && !ConnectionsManager.isProxyBypassedForAccount(currentAccount);
         final boolean connected = currentConnectionState == ConnectionsManager.ConnectionStateConnected || currentConnectionState == ConnectionsManager.ConnectionStateUpdating;
         final boolean connecting = currentConnectionState == ConnectionsManager.ConnectionStateConnecting || currentConnectionState == ConnectionsManager.ConnectionStateWaitingForNetwork || currentConnectionState == ConnectionsManager.ConnectionStateConnectingToProxy;
         if (proxyEnabled) {

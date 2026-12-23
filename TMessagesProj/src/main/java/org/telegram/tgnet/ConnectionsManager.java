@@ -33,6 +33,7 @@ import org.telegram.messenger.BaseController;
 import org.telegram.messenger.BuildVars;
 import org.telegram.messenger.CaptchaController;
 import org.telegram.messenger.EmuDetector;
+import org.telegram.messenger.FeedReports;
 import org.telegram.messenger.FileLoadOperation;
 import org.telegram.messenger.FileLoader;
 import org.telegram.messenger.FileLog;
@@ -272,7 +273,7 @@ public class ConnectionsManager extends BaseController {
         if (getUserConfig().getCurrentUser() != null) {
             userPremium = getUserConfig().getCurrentUser().premium;
         }
-        init(SharedConfig.buildVersion(), TLRPC.LAYER, BuildVars.APP_ID, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, FileLog.getNetworkLogPath(), pushString, fingerprint, timezoneOffset, getUserConfig().getClientUserId(), userPremium, enablePushConnection);
+        init(SharedConfig.buildVersion(), TLRPC.LAYER, org.telegram.operagram.OperagramServers.apiIdForAccount(currentAccount), deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, FileLog.getNetworkLogPath(), pushString, fingerprint, timezoneOffset, getUserConfig().getClientUserId(), userPremium, enablePushConnection);
     }
 
     private String getRegId() {
@@ -672,7 +673,7 @@ public class ConnectionsManager extends BaseController {
     public void init(int version, int layer, int apiId, String deviceModel, String systemVersion, String appVersion, String langCode, String systemLangCode, String configPath, String logPath, String regId, String cFingerprint, int timezoneOffset, long userId, boolean userPremium, boolean enablePushConnection) {
         final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
         final ProxySettings proxySettings = ProxySettings.fromSharedPreferences(preferences);
-        if (preferences.getBoolean("proxy_enabled", false) && proxySettings.isValid()) {
+        if (preferences.getBoolean("proxy_enabled", false) && proxySettings.isValid() && isProxyUsableByAccount(currentAccount, proxySettings)) {
             if (proxySettings.getType() == ProxySettings.Type.WEB) {
                 int localPort = WebProxyTransport.start(proxySettings.getAddress(), proxySettings.getSecret());
                 native_setProxySettings(currentAccount, "127.0.0.1", localPort != 0 ? localPort : 9, "", "",
@@ -712,8 +713,42 @@ public class ConnectionsManager extends BaseController {
             packageId = "";
         }
 
+        // Server config: the account's sessions run on the Rust MTProto engine (jni/tgnet/EngineHost.h).
+        // Read at each account's first init, so a change takes effect after a restart.
+        native_setRustEngine(currentAccount, isMtprotoEngineEnabled(currentAccount));
+        // OperaGram: a signed-out slot with no server picked (fresh install, free slot) connects to
+        // nobody, Telegram included, until the user picks a server (applyServerToAccount lifts it).
+        setNetworkHeld(currentAccount, userId == 0 && !org.telegram.operagram.OperagramServers.hasServerForAccount(currentAccount));
         native_init(currentAccount, version, layer, apiId, deviceModel, systemVersion, appVersion, langCode, systemLangCode, configPath, logPath, regId, cFingerprint, installer, packageId, timezoneOffset, userId, userPremium, enablePushConnection, ApplicationLoader.isNetworkOnline(), ApplicationLoader.getCurrentNetworkType(), SharedConfig.measureDevicePerformanceClass());
         checkConnection();
+    }
+
+    private static final boolean[] networkHeld = new boolean[UserConfig.MAX_ACCOUNT_COUNT];
+
+    /** Holds (no connection at all) or releases the account's network; see native setNetworkHeld. */
+    public static void setNetworkHeld(int account, boolean held) {
+        networkHeld[account] = held;
+        native_setNetworkHeld(account, held);
+    }
+
+    /**
+     * native applyServerConfig lifts the hold itself, on the network thread, once the chosen
+     * server's addresses are in place: releasing it from here first could let the old (stock
+     * Telegram) addresses connect in between.
+     */
+    public static void networkReleased(int account) {
+        if (account >= 0 && account < networkHeld.length) {
+            networkHeld[account] = false;
+        }
+    }
+
+    /** Whether the account is held: signed out and no server picked yet. */
+    public static boolean isNetworkHeld(int account) {
+        return account >= 0 && account < networkHeld.length && networkHeld[account];
+    }
+
+    private static boolean isMtprotoEngineEnabled(int account) {
+        return org.telegram.messenger.AppGlobalConfig.mtprotoEngineAtStart(account);
     }
 
     public static void setLangCode(String langCode) {
@@ -776,6 +811,18 @@ public class ConnectionsManager extends BaseController {
     public long checkProxy(ProxySettings settings, RequestTimeDelegate requestTimeDelegate) {
         if (settings == null || !settings.isValid()) {
             return 0;
+        }
+        if (!isProxyUsableByAccount(currentAccount, settings)) {
+            // OperaGram: a ping through an MTProto proxy would carry this account's keys to Telegram.
+            // Check the proxy on an account that may use it, or report it unavailable.
+            int account = org.telegram.operagram.OperagramServers.mtprotoProxyCheckAccount();
+            if (account < 0 || account == currentAccount) {
+                if (requestTimeDelegate != null) {
+                    requestTimeDelegate.run(-1);
+                }
+                return 0;
+            }
+            return getInstance(account).checkProxy(settings, requestTimeDelegate);
         }
         if (settings.getType() == ProxySettings.Type.WEB) {
             WebProxyConnectionTester.getInstance().checkProxy(settings, requestTimeDelegate, this::checkWebProxyInternal);
@@ -863,6 +910,7 @@ public class ConnectionsManager extends BaseController {
     public static void onConnectionStateChanged(final int state, final int currentAccount) {
         AndroidUtilities.runOnUIThread(() -> {
             getInstance(currentAccount).connectionState = state;
+            FeedReports.connectionChanged(currentAccount, state); // reads in flight at a drop (O7)
             AccountInstance.getInstance(currentAccount).getNotificationCenter().postNotificationName(NotificationCenter.didUpdateConnectionState);
         });
     }
@@ -898,6 +946,16 @@ public class ConnectionsManager extends BaseController {
     }
 
     public static void onRequestNewServerIpAndPort(final int second, final int currentAccount) {
+        // OperaGram: the DNS fallback asks Google/Cloudflare DNS for Telegram's backup data
+        // centers (apv3.stel.com) and puts their addresses into the account's config. An
+        // account on any other server only reconnects to its own server, and a held one (no
+        // server picked yet) asks nobody.
+        if (isNetworkHeld(currentAccount) || !org.telegram.operagram.OperagramServers.accountUsesTelegram(currentAccount)) {
+            if (BuildVars.LOGS_ENABLED) {
+                FileLog.d("account" + currentAccount + " is not on Telegram, skip the DNS fallback");
+            }
+            return;
+        }
         Utilities.globalQueue.postRunnable(() -> {
             boolean networkOnline = ApplicationLoader.isNetworkOnline();
             Utilities.stageQueue.postRunnable(() -> {
@@ -1010,7 +1068,7 @@ public class ConnectionsManager extends BaseController {
         }
 
         for (int a = 0; a < UserConfig.MAX_ACCOUNT_COUNT; a++) {
-            if (enabled && settings != null && settings.isValid()) {
+            if (enabled && settings != null && settings.isValid() && isProxyUsableByAccount(a, settings)) {
                 native_setProxySettings(a, address, port, username, password, secret);
             } else {
                 native_setProxySettings(a, "", 1080, "", "", "");
@@ -1019,6 +1077,49 @@ public class ConnectionsManager extends BaseController {
             if (accountInstance.getUserConfig().isClientActivated()) {
                 accountInstance.getMessagesController().checkPromoInfo(true);
             }
+        }
+    }
+
+    /**
+     * OperaGram: whether the account may connect through this proxy. A SOCKS5 proxy only forwards TCP
+     * to the account's own server and works for every account. An MTProto or web proxy (a proxy with a
+     * secret) forwards by dc_id to Telegram's data centers, so only an account on official Telegram
+     * uses it; any other account connects directly (see OperagramServers.mtprotoProxyAllowed).
+     */
+    public static boolean isProxyUsableByAccount(int account, ProxySettings settings) {
+        if (settings == null) {
+            return false;
+        }
+        if (settings.getType() == ProxySettings.Type.SOCKS5 && TextUtils.isEmpty(settings.getSecret())) {
+            return true;
+        }
+        return org.telegram.operagram.OperagramServers.mtprotoProxyAllowed(account);
+    }
+
+    /** OperaGram: whether a proxy is switched on but this account connects directly (see isProxyUsableByAccount). */
+    public static boolean isProxyBypassedForAccount(int account) {
+        final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
+        if (!preferences.getBoolean("proxy_enabled", false)) {
+            return false;
+        }
+        final ProxySettings settings = ProxySettings.fromSharedPreferences(preferences);
+        return settings.isValid() && !isProxyUsableByAccount(account, settings);
+    }
+
+    /**
+     * OperaGram: re-applies the saved proxy to one account after its server changed, since the server
+     * decides whether the account may use an MTProto proxy (see isProxyUsableByAccount).
+     */
+    public static void applyProxySettingsToAccount(int account) {
+        final SharedPreferences preferences = ApplicationLoader.applicationContext.getSharedPreferences("mainconfig", Activity.MODE_PRIVATE);
+        final ProxySettings settings = ProxySettings.fromSharedPreferences(preferences);
+        if (!preferences.getBoolean("proxy_enabled", false) || !settings.isValid() || !isProxyUsableByAccount(account, settings)) {
+            native_setProxySettings(account, "", 1080, "", "", "");
+        } else if (settings.getType() == ProxySettings.Type.WEB) {
+            int localPort = WebProxyTransport.start(settings.getAddress(), settings.getSecret());
+            native_setProxySettings(account, "127.0.0.1", localPort != 0 ? localPort : 9, "", "", settings.getSecret());
+        } else {
+            native_setProxySettings(account, settings.getAddress(), settings.getPort(), settings.getUser(), settings.getPassword(), settings.getSecret());
         }
     }
 
@@ -1042,7 +1143,7 @@ public class ConnectionsManager extends BaseController {
     public static native void native_cancelRequestsForGuid(int currentAccount, int guid);
     public static native void native_bindRequestToGuid(int currentAccount, int requestToken, int guid);
     public static native void native_applyDatacenterAddress(int currentAccount, int datacenterId, String ipAddress, int port);
-    public static native void native_applyServerConfig(int currentAccount, String host, int port, boolean isTelegram, int mainDcId, String pemKey, long fingerprint, boolean resetKeys);
+    public static native void native_applyServerConfig(int currentAccount, String host, int port, boolean isTelegram, int mainDcId, String pemKey, long fingerprint, boolean resetKeys, int apiId);
     public static native int native_getConnectionState(int currentAccount);
     public static native void native_setUserId(int currentAccount, long id);
     public static native void native_init(int currentAccount, int version, int layer, int apiId, String deviceModel, String systemVersion, String appVersion, String langCode, String systemLangCode, String configPath, String logPath, String regId, String cFingerprint, String installer, String packageId, int timezoneOffset, long userId, boolean userPremium, boolean enablePushConnection, boolean hasNetwork, int networkType, int performanceClass);
@@ -1051,6 +1152,8 @@ public class ConnectionsManager extends BaseController {
     public static native void native_setRegId(int currentAccount, String regId);
     public static native void native_setSystemLangCode(int currentAccount, String langCode);
     public static native void native_setJava(boolean useJavaByteBuffers);
+    public static native void native_setRustEngine(int currentAccount, boolean value);
+    public static native void native_setNetworkHeld(int currentAccount, boolean value);
     public static native void native_setPushConnectionEnabled(int currentAccount, boolean value);
     public static native void native_applyDnsConfig(int currentAccount, long address, String phone, int date);
     public static native long native_checkProxy(int currentAccount, String address, int port, String username, String password, String secret, RequestTimeDelegate requestTimeDelegate);
@@ -1381,6 +1484,9 @@ public class ConnectionsManager extends BaseController {
             Utilities.stageQueue.postRunnable(() -> {
                 FileLog.d("3. currentTask = null, result = " + result);
                 currentTask = null;
+                if (!org.telegram.operagram.OperagramServers.accountUsesTelegram(currentAccount)) {
+                    return; // OperaGram: the account left Telegram while the lookup ran.
+                }
                 if (result != null) {
                     native_applyDnsConfig(currentAccount, result.address, AccountInstance.getInstance(currentAccount).getUserConfig().getClientPhone(), responseDate);
                 } else {
@@ -1502,6 +1608,9 @@ public class ConnectionsManager extends BaseController {
             Utilities.stageQueue.postRunnable(() -> {
                 FileLog.d("5. currentTask = null");
                 currentTask = null;
+                if (!org.telegram.operagram.OperagramServers.accountUsesTelegram(currentAccount)) {
+                    return; // OperaGram: the account left Telegram while the lookup ran.
+                }
                 if (result != null) {
                     native_applyDnsConfig(currentAccount, result.address, AccountInstance.getInstance(currentAccount).getUserConfig().getClientPhone(), responseDate);
                 } else {
