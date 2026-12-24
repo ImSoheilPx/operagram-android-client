@@ -624,6 +624,10 @@ public class IntroActivity extends BaseFragment implements NotificationCenter.No
     private RLottieImageView owpgCreateIcon(Context context, int position) {
         RLottieImageView iconView = new RLottieImageView(context);
         iconView.setTag(pagerIconTag);
+        if (position == 0) {
+            iconView.setImageResource(R.drawable.owpg_qr_logo);
+            return iconView;
+        }
         RLottieDrawable drawable = new RLottieDrawable(OWPG_ICONS[position], dp(ICON_HEIGHT_DP), dp(ICON_HEIGHT_DP), true, null);
         // Loop the idle part: just before the end jump back to its start (same picture as the last frame).
         Runnable loop = () -> drawable.setCurrentFrame(OWPG_ICON_IDLE_START);
