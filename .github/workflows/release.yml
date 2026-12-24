@@ -54,9 +54,9 @@ jobs:
           path: |
             TMessagesProj/.cxx
             TMessagesProj/build/intermediates/cxx
-          key: android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/**', 'TMessagesProj/build.gradle') }}-${{ github.run_id }}
+          key: android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', 'TMessagesProj/build.gradle', '.gitmodules', 'gradle.properties') }}-${{ github.run_id }}
           restore-keys: |
-            android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/**', 'TMessagesProj/build.gradle') }}
+            android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', 'TMessagesProj/build.gradle', '.gitmodules', 'gradle.properties') }}
       - name: Build signed universal APK
         env:
           VERSION: ${{ inputs.version }}
