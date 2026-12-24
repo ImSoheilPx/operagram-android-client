@@ -347,6 +347,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         addView(productNameView, LayoutHelper.createFrame(LayoutHelper.WRAP_CONTENT, 22));
 
         statusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(null, dp(26));
+        statusDrawable.setCurrentAccount(currentAccount);
         statusDrawable.center = true;
         statusDrawable.setCallback(this);
 
@@ -1378,6 +1379,14 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
         this.actionBar = actionBar;
     }
 
+    public void setOnEmojiStatusClick(Runnable callback) {
+        emojiStatusView.setOnClickListener(v -> {
+            if (!statusDrawable.isEmpty()) {
+                callback.run();
+            }
+        });
+    }
+
     public float overscrollProgress() {
         return overscrollProgress;
     }
@@ -2182,11 +2191,7 @@ public class DialogStoriesCell extends FrameLayout implements NotificationCenter
             return;
         }
         Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
-        if (user != null && user.verified) {
-            // OperaGram: a verified (official) account shows no premium star and no emoji status in the title
-            statusDrawable.set((Drawable) null, animated);
-            statusDrawable.setParticles(false, animated);
-        } else if (emojiStatusId != null) {
+        if (emojiStatusId != null) {
             final boolean isCollectible = user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible;
             statusDrawable.set(emojiStatusId, animated);
             statusDrawable.setParticles(isCollectible, animated);

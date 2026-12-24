@@ -2920,12 +2920,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         }
         Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
         statusDrawableGiftId = null;
-        if (user != null && user.verified) {
-            // OperaGram: a verified (official) account shows no premium star and no emoji status in the title
-            statusDrawable.set((Drawable) null, animated);
-            statusDrawable.setParticles(false, animated);
-            actionBar.setRightDrawableOnClick(null);
-        } else if (emojiStatusId != null) {
+        if (emojiStatusId != null) {
             final boolean isCollectible = user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible;
             statusDrawable.set(emojiStatusId, animated);
             statusDrawable.setParticles(isCollectible, animated);
@@ -3442,6 +3437,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                 actionBar.addView(communityAvatarImage, LayoutHelper.createFrame(32, 32, Gravity.BOTTOM | Gravity.LEFT, 58, 0, 0, 12f));
             } else {
                 statusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(null, dp(26));
+                statusDrawable.setCurrentAccount(currentAccount);
                 statusDrawable.center = true;
                 // Show the current account's server name in the header instead of "Telegram".
                 String serverName = org.telegram.operagram.OperagramServers.serverNameForAccount(currentAccount);
@@ -5257,6 +5253,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             }
         };
         dialogStoriesCell.setActionBar(actionBar);
+        dialogStoriesCell.updateStatus(getUserConfig().getCurrentUser(), false);
+        if (statusDrawable != null) {
+            dialogStoriesCell.setOnEmojiStatusClick(this::showSelectStatusDialog);
+        }
         dialogStoriesCell.setMenuItemsOffset(isArchive() ? dp(68) : dpf2(16.66f));
         dialogStoriesCell.allowGlobalUpdates = false;
         dialogStoriesCell.setVisibility(View.GONE);
@@ -5809,7 +5809,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
             return;
         }
         final SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow[] popup = new SelectAnimatedEmojiDialog.SelectAnimatedEmojiDialogWindow[1];
-        TLRPC.User user = UserConfig.getInstance(UserConfig.selectedAccount).getCurrentUser();
+        TLRPC.User user = getUserConfig().getCurrentUser();
         int xoff = 0, yoff = 0;
         boolean hasEmoji = false;
         SimpleTextView actionBarTitle = actionBar.getTitleTextView();
@@ -5871,7 +5871,7 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
                     emojiStatus = status;
                 }
                 getMessagesController().updateEmojiStatus(emojiStatus, gift);
-                if (documentId != null) {
+                if (documentId != null && animatedStatusView != null) {
                     animatedStatusView.animateChange(ReactionsLayoutInBubble.VisibleReaction.fromCustomEmoji(documentId));
                 }
                 if (popup[0] != null) {
@@ -10997,7 +10997,10 @@ public class DialogsActivity extends BaseFragment implements NotificationCenter.
         } else if (id == NotificationCenter.onDatabaseOpened) {
             checkSuggestClearDatabase();
         } else if (id == NotificationCenter.userEmojiStatusUpdated) {
-            updateStatus((TLRPC.User) args[0], true);
+            TLRPC.User updatedUser = (TLRPC.User) args[0];
+            if (updatedUser.id == getUserConfig().getClientUserId()) {
+                updateStatus(updatedUser, true);
+            }
         } else if (id == NotificationCenter.currentUserPremiumStatusChanged) {
             updateStatus(UserConfig.getInstance(account).getCurrentUser(), true);
             updateStoriesPosting();

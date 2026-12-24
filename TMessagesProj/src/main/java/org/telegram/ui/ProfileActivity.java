@@ -12190,6 +12190,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     private Drawable getEmojiStatusDrawable(TLRPC.EmojiStatus emojiStatus, boolean switchable, boolean animated) {
         if (emojiStatusDrawable == null) {
             emojiStatusDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(nameTextView, AndroidUtilities.dp(24), AnimatedEmojiDrawable.CACHE_TYPE_KEYBOARD);
+            emojiStatusDrawable.setCurrentAccount(currentAccount);
             if (fragmentViewAttached) {
                 emojiStatusDrawable.attach();
             }
@@ -12356,7 +12357,8 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 photoBig = user.photo.photo_big;
             }
             avatarDrawable.setInfo(currentAccount, user);
-            final TLRPC.EmojiStatus emojiStatus = getMessagesController().isSuspiciousPeer(user.id) ? null : user.emoji_status;
+            final TLRPC.EmojiStatus emojiStatus = user.scam || user.fake || getMessagesController().isDialogSpam(user.id)
+                ? null : user.emoji_status;
 
             final MessagesController.PeerColor wasPeerColor = peerColor;
             peerColor = MessagesController.PeerColor.fromCollectible(emojiStatus);
@@ -12480,6 +12482,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 Drawable leftIcon = currentEncryptedChat != null ? getLockIconDrawable() : null;
                 boolean rightIconIsPremium = false, rightIconIsStatus = false;
                 nameTextView.setRightDrawableOutside(false);
+                nameTextView.setSecondRightDrawableFirst(user.verified && !user.scam && !user.fake);
                 if (user.scam || user.fake) {
                     nameTextView.setRightDrawable2(getScamDrawable(user.scam ? 0 : 1));
                     nameTextViewRightDrawable2ContentDescription = LocaleController.getString(R.string.ScamMessage);
@@ -12490,11 +12493,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setRightDrawable2(null);
                     nameTextViewRightDrawable2ContentDescription = null;
                 }
-                // OperaGram: a verified user shows only the verification check (no premium star / emoji status)
-                if (user.verified && !user.scam && !user.fake) {
-                    nameTextView.setRightDrawable(null);
-                    nameTextViewRightDrawableContentDescription = null;
-                } else if (user != null && !MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(emojiStatus) != 0) {
+                if (user != null && !MessagesController.isSupportUser(user) && DialogObject.getEmojiStatusDocumentId(emojiStatus) != 0) {
                     rightIconIsStatus = true;
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(emojiStatus, true, true));
                     nameTextViewRightDrawableContentDescription = LocaleController.getString(R.string.AccDescrPremium);
@@ -12747,6 +12746,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                 nameTextView.setLeftDrawableOutside(false);
                 nameTextView.setLeftDrawable(null);
                 nameTextView.setRightDrawableOutside(false);
+                nameTextView.setSecondRightDrawableFirst(chat.verified && !chat.scam && !chat.fake);
                 nameTextView.setRightDrawableOnClick(null);
                 nameTextViewRightDrawable2ContentDescription = null;
                 if (chat.scam || chat.fake) {
@@ -12759,7 +12759,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
                     nameTextView.setRightDrawable2(null);
                     nameTextViewRightDrawableContentDescription = null;
                 }
-                if (!chat.verified && DialogObject.getEmojiStatusDocumentId(chat.emoji_status) != 0) { // OperaGram: verified shows only the check
+                if (DialogObject.getEmojiStatusDocumentId(chat.emoji_status) != 0) {
                     nameTextView.setRightDrawable(getEmojiStatusDrawable(chat.emoji_status, true, false));
                     nameTextView.setRightDrawableOutside(true);
                     nameTextViewRightDrawableContentDescription = null;

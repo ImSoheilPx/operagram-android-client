@@ -20804,7 +20804,7 @@ public class ChatActivity extends BaseFragment implements
                 // a spam-marked chat shows the SPAM badge instead of the premium star and emoji status
                 final boolean spam = isSpamMarkedDialog();
                 final boolean premium = !spam && getMessagesController().isPremiumUser(currentUser);
-                final TLRPC.EmojiStatus emojiStatus = !spam && !titleEmojiStatusHidden ? currentUser.emoji_status : null;
+                final TLRPC.EmojiStatus emojiStatus = !spam && !currentUser.scam && !currentUser.fake ? currentUser.emoji_status : null;
                 if (!TextUtils.isEmpty(currentUser.phone)) {
                     avatarContainer.setTitle(PhoneFormat.getInstance().format("+" + currentUser.phone), currentUser.scam, currentUser.fake, spam, currentUser.verified, premium, emojiStatus, animated);
                 } else {
@@ -20812,7 +20812,7 @@ public class ChatActivity extends BaseFragment implements
                 }
             } else {
                 final boolean spam = isSpamMarkedDialog();
-                avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, spam, currentUser.verified, !spam && getMessagesController().isPremiumUser(currentUser), !spam && !titleEmojiStatusHidden && !MessagesController.isSupportUser(currentUser) ? currentUser.emoji_status : null, animated);
+                avatarContainer.setTitle(AndroidUtilities.removeRTL(AndroidUtilities.removeDiacritics(UserObject.getUserName(currentUser))), currentUser.scam, currentUser.fake, spam, currentUser.verified, !spam && getMessagesController().isPremiumUser(currentUser), !spam && !currentUser.scam && !currentUser.fake && !MessagesController.isSupportUser(currentUser) ? currentUser.emoji_status : null, animated);
             }
         }
         setParentActivityTitle(avatarContainer.getTitleTextView().getText());
@@ -30572,7 +30572,6 @@ public class ChatActivity extends BaseFragment implements
 
     private boolean shownRestartTopic, shownTranslateTopic;
     private boolean shownBotVerification;
-    private boolean titleEmojiStatusHidden;
     public static final boolean DEBUG_TOP_PANELS = false;
     private TextView spamMarkedHintView;
     private boolean notSpamRequesting;
@@ -30627,10 +30626,6 @@ public class ChatActivity extends BaseFragment implements
         int chatWithAdminDate = preferences.getInt("dialog_bar_chat_with_date" + did, 0);
         boolean showAddMembersToGroup = preferences.getBoolean("dialog_bar_invite" + did, false);
         final boolean suspiciousPeer = currentUser != null && getMessagesController().isSuspiciousPeer(did);
-        if (titleEmojiStatusHidden != suspiciousPeer) {
-            titleEmojiStatusHidden = suspiciousPeer;
-            updateTitle(animated);
-        }
         TLRPC.EmojiStatus showEmojiStatusReport = currentUser != null && (showReport || showBlock) && !suspiciousPeer ? DialogObject.filterEmojiStatus(currentUser.emoji_status) : null;
         TL_bots.BotVerification showBotVerificationReport = (show && (showReport || showBlock) || shownBotVerification || preferences.getBoolean("dialog_bar_botver" + did, true)) ? (userInfo != null && !UserObject.isUserSelf(currentUser) && userInfo.bot_verification != null ? userInfo.bot_verification : chatInfo != null && chatInfo.bot_verification != null ? chatInfo.bot_verification : null) : null;
         long showCost = 0;

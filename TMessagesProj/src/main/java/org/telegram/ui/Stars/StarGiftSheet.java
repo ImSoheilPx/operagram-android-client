@@ -4949,12 +4949,26 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
             } else {
                 tableView.addRow(getString(R.string.Gift2Quantity), formatPluralStringComma("Gift2QuantityIssued1", gift.availability_issued) + formatPluralStringComma("Gift2QuantityIssued2", gift.availability_total));
             }
-            if (!TextUtils.isEmpty(gift.slug) && (gift.flags & 256) != 0) {
-                final String roundedValue = BillingController.getInstance().formatCurrency(gift.value_amount, gift.value_currency, BillingController.getInstance().getCurrencyExp(gift.value_currency), true);
-                final String value = BillingController.getInstance().formatCurrency(gift.value_amount, gift.value_currency);
-                tableView.addRow(getString(R.string.GiftValue2), "~" + roundedValue, getString(R.string.GiftValue2LearnMore), () -> {
-                    openValueStats(gift.gift_id, gift.title, getGiftName(), value, gift.getDocument(), gift.slug);
-                });
+            if (!TextUtils.isEmpty(gift.slug)) {
+                if (gift.value_amount > 0 && !TextUtils.isEmpty(gift.value_currency)) {
+                    addCollectibleValueRow(gift, gift.value_amount, gift.value_currency);
+                } else {
+                    final View quantityRow = tableView.getChildAt(tableView.getChildCount() - 1);
+                    final TL_stars.getUniqueStarGiftValueInfo request = new TL_stars.getUniqueStarGiftValueInfo();
+                    request.slug = gift.slug;
+                    ConnectionsManager.getInstance(currentAccount).sendRequest(request, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                        if (isDismissed() || quantityRow.getParent() != tableView ||
+                                !(response instanceof TL_stars.UniqueStarGiftValueInfo)) {
+                            return;
+                        }
+                        final TL_stars.UniqueStarGiftValueInfo info = (TL_stars.UniqueStarGiftValueInfo) response;
+                        if (info.value > 0 && !TextUtils.isEmpty(info.currency)) {
+                            final TableRow row = addCollectibleValueRow(gift, info.value, info.currency);
+                            tableView.removeView(row);
+                            tableView.addView(row, tableView.indexOfChild(quantityRow) + 1);
+                        }
+                    }));
+                }
             }
         }
         final TL_stars.starGiftAttributeOriginalDetails details = findAttribute(gift.attributes, TL_stars.starGiftAttributeOriginalDetails.class);
@@ -9831,6 +9845,12 @@ public class StarGiftSheet extends BottomSheetWithRecyclerListView implements No
                 }
             }
         }
+    }
+
+    private TableRow addCollectibleValueRow(TL_stars.TL_starGiftUnique gift, long amount, String currency) {
+        final String value = BillingController.getInstance().formatCurrency(amount, currency);
+        return tableView.addRow(getString(R.string.GiftValue2), "~" + value, getString(R.string.GiftValue2LearnMore), () ->
+            openValueStats(gift.gift_id, gift.title, getGiftName(), value, gift.getDocument(), gift.slug));
     }
 
     private void openValueStats(

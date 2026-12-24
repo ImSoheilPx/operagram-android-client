@@ -1123,6 +1123,9 @@ public class SimpleTextView extends View implements Drawable.Callback {
         }
         if (rightDrawable != null && rightDrawableOutside) {
             int x = Math.min(textOffsetX + textWidth + drawablePadding + (scrollingOffset == 0 ? -nextScrollX : (int) -scrollingOffset) + nextScrollX, getMaxTextWidth() - paddingRight + drawablePadding);
+            if (secondRightDrawableFirst && rightDrawable2 != null) {
+                x += (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
+            }
             int dw = (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale);
             int dh = (int) (rightDrawable.getIntrinsicHeight() * rightDrawableScale);
             int y;
@@ -1141,7 +1144,7 @@ public class SimpleTextView extends View implements Drawable.Callback {
                     textOffsetX + textWidth + drawablePadding + (scrollingOffset == 0 ? -nextScrollX : (int) -scrollingOffset) + nextScrollX,
                     getMaxTextWidth() - paddingRight + drawablePadding
             );
-            if (rightDrawable != null) {
+            if (rightDrawable != null && !secondRightDrawableFirst) {
                 x += (int) (rightDrawable.getIntrinsicWidth() * rightDrawableScale) + drawablePadding;
             }
             int dw = (int) (rightDrawable2.getIntrinsicWidth() * rightDrawableScale);
@@ -1308,6 +1311,13 @@ public class SimpleTextView extends View implements Drawable.Callback {
 
     public void setCanHideRightDrawable(boolean b) {
         canHideRightDrawable = b;
+    }
+
+    private boolean secondRightDrawableFirst;
+
+    public void setSecondRightDrawableFirst(boolean secondFirst) {
+        secondRightDrawableFirst = secondFirst;
+        invalidate();
     }
 
     public void setRightDrawableOutside(boolean outside) {
