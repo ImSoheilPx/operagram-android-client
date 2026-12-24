@@ -334,7 +334,7 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                 }
 
                 AndroidUtilities.runOnUIThread(() -> {
-                    if (!storiesList.load(storiesIds)) {
+                    if (storiesList == null || !storiesList.load(storiesIds)) {
                         prepareStoriesLoadedItems();
                         sortAllLoadedData();
                     }
@@ -496,6 +496,12 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
 
     private void prepareStoriesLoadedItems() {
         recentStoriesLoaded.clear();
+        if (storiesList == null) {
+            recentStoriesLoaded.clear();
+            recentStoriesIdtoIndexMap.clear();
+            recentStoriesAll.clear();
+            return;
+        }
         for (RecentPostInfo recentPostInfo : recentStoriesAll) {
             MessageObject messageObject = storiesList.findMessageObject(recentPostInfo.getId());
             if (messageObject != null) {
@@ -1294,7 +1300,7 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                     RecentPostInfo recentPostInfo = recentAllSortedDataLoaded.get(i);
                     StatisticPostInfoCell cell = ((StatisticPostInfoCell) holder.itemView);
                     cell.setData(recentPostInfo, i == recentAllSortedDataLoaded.size() - 1);
-                    if (recentPostInfo.isStory()) {
+                    if (recentPostInfo.isStory() && storiesList != null) {
                         cell.setImageViewAction(v -> getOrCreateStoryViewer().open(getContext(), recentPostInfo.getId(), storiesList, StoriesListPlaceProvider.of(recyclerListView)));
                     } else {
                         cell.setImageViewAction(null);
