@@ -360,6 +360,7 @@ public class EmojiView extends FrameLayout implements
     private ArrayList<Long> keepFeaturedDuplicate = new ArrayList<>();
     private ArrayList<Long> expandedEmojiSets = new ArrayList<>();
     public ArrayList<Long> installedEmojiSets = new ArrayList<>();
+    private final HashSet<Long> pendingEmojiSetInstalls = new HashSet<>();
     private ArrayList<EmojiPack> emojipacksProcessed = new ArrayList<>();
     private HashMap<Long, Utilities.Callback<TLRPC.TL_messages_stickerSet>> toInstall = new HashMap<>();
 
@@ -4014,7 +4015,7 @@ public class EmojiView extends FrameLayout implements
         TextView removeButtonView;
         PremiumButtonView premiumButtonView;
 
-        private TLRPC.InputStickerSet toInstall, toUninstall;
+        private TLRPC.InputStickerSet toUninstall;
 
         private EmojiPack pack;
         boolean divider;
@@ -4074,46 +4075,22 @@ public class EmojiView extends FrameLayout implements
                 if (pack == null || pack.set == null) {
                     return;
                 }
-                pack.installed = true;
-                if (!installedEmojiSets.contains(pack.set.id)) {
-                    installedEmojiSets.add(pack.set.id);
-                }
-                updateState(true);
-                Integer position = null;
-                View expandButton = null;
-                for (int i = 0; i < emojiGridView.getChildCount(); ++i) {
-                    if (emojiGridView.getChildAt(i) instanceof EmojiPackExpand) {
-                        View child = emojiGridView.getChildAt(i);
-                        int j = emojiGridView.getChildAdapterPosition(child);
-                        if (j >= 0) {
-                            int section = emojiAdapter.positionToExpand.get(j);
-                            if (section >= 0 && section < emojipacksProcessed.size() &&
-                                emojipacksProcessed.get(section) != null && pack != null &&
-                                emojipacksProcessed.get(section).set.id == pack.set.id
-                            ) {
-                                position = j;
-                                expandButton = child;
-                                break;
-                            }
-                        }
-                    }
-                }
-                if (position != null) {
-                    emojiAdapter.expand(position, expandButton);
-                }
-                if (toInstall != null) {
+                final EmojiPack installingPack = pack;
+                final long setId = installingPack.set.id;
+                if (!pendingEmojiSetInstalls.add(setId)) {
                     return;
                 }
-                TLRPC.TL_inputStickerSetID inputStickerSetID = new TLRPC.TL_inputStickerSetID();
-                inputStickerSetID.id = pack.set.id;
-                inputStickerSetID.access_hash = pack.set.access_hash;
-                TLRPC.TL_messages_stickerSet stickerSet = MediaDataController.getInstance(currentAccount).getStickerSet(inputStickerSetID, true);
-                if (stickerSet == null || stickerSet.set == null) {
-                    NotificationCenter.getInstance(currentAccount).addWeakObserver(this, NotificationCenter.groupStickersDidLoad);
-                    MediaDataController.getInstance(currentAccount).getStickerSet(toInstall = inputStickerSetID, false);
-                } else {
-                    install(stickerSet);
-                }
+                updateState(true);
+                EmojiPacksAlert.installSet(currentAccount, getFragment(), installingPack.set, true, success -> {
+                    pendingEmojiSetInstalls.remove(setId);
+                    if (success) {
+                        installingPack.installed = true;
+                        if (!installedEmojiSets.contains(setId)) {
+                            installedEmojiSets.add(setId);
+                        }
+                    }
+                    updateState(true);
+                }, null);
             });
             buttonsView.addView(addButtonView, LayoutHelper.createFrameRelatively(LayoutHelper.WRAP_CONTENT, 26, Gravity.END | Gravity.TOP));
 
@@ -4218,13 +4195,6 @@ public class EmojiView extends FrameLayout implements
         @Override
         public void didReceivedNotification(int id, int account, Object... args) {
             if (id == NotificationCenter.groupStickersDidLoad) {
-                if (toInstall != null) {
-                    TLRPC.TL_messages_stickerSet stickerSet = MediaDataController.getInstance(currentAccount).getStickerSetById(toInstall.id);
-                    if (stickerSet != null && stickerSet.set != null) {
-                        install(stickerSet);
-                        toInstall = null;
-                    }
-                }
                 if (toUninstall != null) {
                     TLRPC.TL_messages_stickerSet stickerSet = MediaDataController.getInstance(currentAccount).getStickerSetById(toUninstall.id);
                     if (stickerSet != null && stickerSet.set != null) {
@@ -4260,13 +4230,6 @@ public class EmojiView extends FrameLayout implements
                     return EmojiView.this.resourcesProvider;
                 }
             };
-        }
-
-        private void install(TLRPC.TL_messages_stickerSet set) {
-            EmojiPacksAlert.installSet(getFragment(), set, true, null, () -> {
-                pack.installed = true;
-                updateState(true);
-            });
         }
 
         private void uninstall(TLRPC.TL_messages_stickerSet set) {
@@ -4334,7 +4297,8 @@ public class EmojiView extends FrameLayout implements
                 stateAnimator = null;
             }
             premiumButtonView.setEnabled(state == BUTTON_STATE_LOCKED);
-            addButtonView.setEnabled(state == BUTTON_STATE_ADD);
+            addButtonView.setEnabled(state == BUTTON_STATE_ADD && pack != null
+                && !pendingEmojiSetInstalls.contains(pack.set.id));
             removeButtonView.setEnabled(state == BUTTON_STATE_REMOVE);
             if (animated) {
                 stateAnimator = new AnimatorSet();

@@ -38,6 +38,7 @@ import org.telegram.messenger.MessageObject;
 import org.telegram.messenger.MessagesController;
 import org.telegram.messenger.NotificationCenter;
 import org.telegram.messenger.R;
+import org.telegram.messenger.UserConfig;
 import org.telegram.messenger.UserObject;
 import org.telegram.messenger.Utilities;
 import org.telegram.messenger.browser.Browser;
@@ -232,6 +233,7 @@ public class TableView extends TableLayout implements Theme.Colorable {
         }
         final int color = Theme.getColor(Theme.key_featuredStickers_addButton, resourcesProvider);
         final AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable emojiDrawable = new AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable(textView, dp(20));
+        emojiDrawable.setCurrentAccount(currentAccount);
         emojiDrawable.setColor(color);
         emojiDrawable.offset(dp(12), 0);
         if (emojiStatusTextViews == null) {
@@ -260,17 +262,15 @@ public class TableView extends TableLayout implements Theme.Colorable {
             boolean isPremium;
             TLRPC.EmojiStatus emoji_status;
             if (did > 0) {
-                TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(did);
+                final UserConfig config = UserConfig.getInstance(currentAccount);
+                TLRPC.User user = did == config.getClientUserId()
+                    ? config.getCurrentUser()
+                    : MessagesController.getInstance(currentAccount).getUser(did);
                 emoji_status = user != null ? user.emoji_status : null;
                 isPremium = user != null && user.premium;
-                // OperaGram: a verified (official) peer shows only its verification check: no premium star, no emoji status
-                if (user != null && user.verified) {
-                    emoji_status = null;
-                    isPremium = false;
-                }
             } else {
                 TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
-                emoji_status = chat != null && !chat.verified ? chat.emoji_status : null; // OperaGram: verified shows only the check
+                emoji_status = chat != null ? chat.emoji_status : null;
                 isPremium = false;
             }
             final long emojiStatusDocumentId2 = DialogObject.getEmojiStatusDocumentId(emoji_status);
@@ -288,7 +288,6 @@ public class TableView extends TableLayout implements Theme.Colorable {
             emojiDrawable.setColor(color);
         };
         updateStatus.run(null);
-        textView.setRightDrawable(emojiDrawable);
         NotificationCenter.getInstance(currentAccount).listen(textView, NotificationCenter.updateInterfaces, updateStatus);
         NotificationCenter.getInstance(currentAccount).listen(textView, NotificationCenter.userEmojiStatusUpdated, updateStatus);
         textView.setText(ssb);

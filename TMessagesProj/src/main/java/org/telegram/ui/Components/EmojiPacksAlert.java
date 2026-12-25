@@ -1029,6 +1029,11 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
         req.stickerset.id = set.id;
         req.stickerset.access_hash = set.access_hash;
         ConnectionsManager.getInstance(currentAccount).sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+            final boolean installed = response instanceof TLRPC.TL_messages_stickerSetInstallResultSuccess
+                || response instanceof TLRPC.TL_messages_stickerSetInstallResultArchive;
+            if (onDone != null) {
+                onDone.run(installed);
+            }
             int type = MediaDataController.TYPE_IMAGE;
             if (set.masks) {
                 type = MediaDataController.TYPE_MASK;
@@ -1036,30 +1041,20 @@ public class EmojiPacksAlert extends BottomSheet implements NotificationCenter.N
                 type = MediaDataController.TYPE_EMOJIPACKS;
             }
             try {
-                if (error == null) {
+                if (installed) {
                     if (showBulletIn && fragmentView != null) {
-                        Bulletin.make(fragment, new StickerSetBulletinLayout(fragment.getFragmentView().getContext(), stickerSet == null ? set : stickerSet, StickerSetBulletinLayout.TYPE_ADDED, null, fragment.getResourceProvider()), Bulletin.DURATION_SHORT).show();
+                        Bulletin.make(fragment, new StickerSetBulletinLayout(fragmentView.getContext(), stickerSet == null ? set : stickerSet, StickerSetBulletinLayout.TYPE_ADDED, null, fragment.getResourceProvider()), Bulletin.DURATION_SHORT).show();
                     }
                     if (response instanceof TLRPC.TL_messages_stickerSetInstallResultArchive) {
                         MediaDataController.getInstance(currentAccount).processStickerSetInstallResultArchive(fragment, true, type, (TLRPC.TL_messages_stickerSetInstallResultArchive) response);
                     }
-                    if (onDone != null) {
-                        onDone.run(true);
-                    }
                 } else if (fragmentView != null) {
-                    Toast.makeText(fragment.getFragmentView().getContext(), LocaleController.getString(R.string.ErrorOccurred), Toast.LENGTH_SHORT).show();
-                    if (onDone != null) {
-                        onDone.run(false);
-                    }
-                } else {
-                    if (onDone != null) {
-                        onDone.run(false);
-                    }
+                    Toast.makeText(fragmentView.getContext(), LocaleController.getString(R.string.ErrorOccurred), Toast.LENGTH_SHORT).show();
                 }
             } catch (Exception e) {
                 FileLog.e(e);
             }
-            if (error != null) {
+            if (!installed) {
                 return;
             }
             MediaDataController.getInstance(currentAccount).loadStickers(type, false, false, true, p -> {

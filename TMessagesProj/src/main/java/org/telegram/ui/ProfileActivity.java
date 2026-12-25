@@ -17481,7 +17481,9 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     public void setCollectibleGiftStatus(TLRPC.TL_emojiStatusCollectible status) {
         if (avatarContainer2 == null) return;
         if (collectibleStatus == status) return;
-        if (collectibleStatus != null && status != null && collectibleStatus.collectible_id == status.collectible_id)
+        if (collectibleStatus != null && status != null && collectibleStatus.collectible_id == status.collectible_id
+                && TextUtils.equals(collectibleStatus.slug, status.slug)
+                && TextUtils.equals(collectibleStatus.title, status.title))
             return;
         collectibleStatus = status;
         if (collectibleHint != null) {
@@ -17496,7 +17498,11 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
             avatarContainer2.addView(collectibleHint, LayoutHelper.createFrame(LayoutHelper.MATCH_PARENT, 24));
             collectibleHint.setTextSize(9.33f);
             collectibleHint.setTextTypeface(AndroidUtilities.bold());
-            collectibleHint.setText(status.title);
+            final int separator = status.slug.lastIndexOf('-');
+            final String serial = separator < 0 ? "" : status.slug.substring(separator + 1);
+            collectibleHint.setText(serial.matches("[0-9]+") && !status.title.endsWith("#" + serial)
+                    ? status.title + " #" + serial
+                    : status.title);
             collectibleHint.setDuration(-1);
             collectibleHint.setInnerPadding(4.66f + 1, 2.66f, 4.66f + 1, 2.66f);
             collectibleHint.setArrowSize(4, 2.66f);

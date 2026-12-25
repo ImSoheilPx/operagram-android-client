@@ -1182,7 +1182,7 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
                     rowCount += uniqueGifts.size();
                     giftsCount += uniqueGifts.size();
                     giftsEndRow = rowCount;
-                    if (gifts.loading || !gifts.endReached) {
+                    if (giftsList.loading || !giftsList.endReached) {
                         giftsLoadingStartRow = rowCount;
                         final int spanCountLeft = 3 - (giftsCount % 3);
                         final int loadingCells = giftsCount <= 0 ? 9 : spanCountLeft <= 0 ? 3 : spanCountLeft;
@@ -1508,11 +1508,13 @@ public class PeerColorActivity extends BaseFragment implements NotificationCente
             StarsController.getInstance(currentAccount).loadStarGifts();
 
             this.gifts = new StarsController.GiftsList(currentAccount, dialogId, false);
-            this.gifts.forceTypeIncludeFlag(StarsController.GiftsList.INCLUDE_TYPE_UNIQUE_FLAG, false);
+            this.gifts.forceTypeIncludeFlag(StarsController.GiftsList.INCLUDE_TYPE_UNIQUE_FLAG
+                | StarsController.GiftsList.INCLUDE_TYPE_LIMITED_FLAG, false);
             this.gifts.load();
 
             this.giftsWithPeerColor = new StarsController.GiftsList(currentAccount, dialogId, false);
-            this.giftsWithPeerColor.forceTypeIncludeFlag(StarsController.GiftsList.INCLUDE_TYPE_UNIQUE_FLAG, false);
+            this.giftsWithPeerColor.forceTypeIncludeFlag(StarsController.GiftsList.INCLUDE_TYPE_UNIQUE_FLAG
+                | StarsController.GiftsList.INCLUDE_TYPE_LIMITED_FLAG, false);
             this.giftsWithPeerColor.peer_color_available = true;
             this.giftsWithPeerColor.load();
         } else {

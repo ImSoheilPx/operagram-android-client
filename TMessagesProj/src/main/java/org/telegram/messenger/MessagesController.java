@@ -2441,6 +2441,7 @@ public class MessagesController extends BaseController implements NotificationCe
         final TL_stars.starGiftAttributeBackdrop backdrop = findAttribute(gift.attributes, TL_stars.starGiftAttributeBackdrop.class);
         final TL_stars.starGiftAttributePattern pattern = findAttribute(gift.attributes, TL_stars.starGiftAttributePattern.class);
         status.title = gift.title + " #" + gift.num;
+        status.slug = gift.slug;
         if (model != null) {
             status.document_id = model.document.id;
         }
@@ -2475,7 +2476,11 @@ public class MessagesController extends BaseController implements NotificationCe
         }
         TLRPC.EmojiStatus new_emoji_status = newStatus;
         if (new_emoji_status instanceof TLRPC.TL_inputEmojiStatusCollectible && gift instanceof TL_stars.TL_starGiftUnique) {
-            new_emoji_status = emojiStatusCollectibleFromGift((TL_stars.TL_starGiftUnique) gift);
+            final TLRPC.TL_emojiStatusCollectible projected = emojiStatusCollectibleFromGift((TL_stars.TL_starGiftUnique) gift);
+            final TLRPC.TL_inputEmojiStatusCollectible input = (TLRPC.TL_inputEmojiStatusCollectible) newStatus;
+            projected.flags = input.flags & 1;
+            projected.until = input.until;
+            new_emoji_status = projected;
         }
 
         TLObject r;

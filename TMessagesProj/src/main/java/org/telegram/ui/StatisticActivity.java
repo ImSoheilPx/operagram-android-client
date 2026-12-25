@@ -561,7 +561,7 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                 for (int i = 0; i < n; i++) {
                     MessageObject messageObjectFormCache = messArr.get(i);
                     int index = recentPostIdtoIndexMap.get(messageObjectFormCache.getId(), -1);
-                    if (index >= 0 && recentPostsAll.get(index).getId() == messageObjectFormCache.getId()) {
+                    if (index >= 0 && index < recentPostsAll.size() && recentPostsAll.get(index).getId() == messageObjectFormCache.getId()) {
                         if (messageObjectFormCache.deleted) {
                             deletedMessages.add(recentPostsAll.get(index));
                         } else {
@@ -1011,8 +1011,11 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
         ChartViewData viewData = new ChartViewData(title, graphType);
         viewData.isLanguages = isLanguages;
         if (graph instanceof TL_stats.TL_statsGraph) {
-            String json = ((TL_stats.TL_statsGraph) graph).json.data;
             try {
+                if (((TL_stats.TL_statsGraph) graph).json == null) {
+                    return null;
+                }
+                String json = ((TL_stats.TL_statsGraph) graph).json.data;
                 viewData.chartData = createChartData(new JSONObject(json), graphType, isLanguages);
                 if (viewData.chartData != null) {
                     viewData.chartData.yRate = graph.rate;
@@ -1026,8 +1029,8 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
                     viewData.childChartData = new StackLinearChartData(viewData.chartData, x);
                     viewData.activeZoom = x;
                 }
-            } catch (JSONException e) {
-                e.printStackTrace();
+            } catch (JSONException | RuntimeException e) {
+                FileLog.e(e);
                 return null;
             }
         } else if (graph instanceof TL_stats.TL_statsGraphAsync) {
