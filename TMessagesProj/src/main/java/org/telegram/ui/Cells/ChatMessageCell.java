@@ -17204,9 +17204,6 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
     }
 
     private Object getAuthorStatus() {
-        if (currentUser != null && currentUser.verified) {
-            return null; // OperaGram: a verified (official) peer shows only its verification check: no premium star, no emoji status
-        }
         if (currentUser != null) {
             Long emojiStatusId = UserObject.getEmojiStatusDocumentId(currentUser);
             if (emojiStatusId != null) {
@@ -17222,16 +17219,13 @@ public class ChatMessageCell extends BaseCell implements SeekBar.SeekBarDelegate
                 long did = DialogObject.getPeerDialogId(currentMessageObject.messageOwner.from_id);
                 if (did >= 0) {
                     TLRPC.User user = MessagesController.getInstance(currentAccount).getUser(did);
-                    if (user != null && user.verified) {
-                        return null; // OperaGram: verified shows only the check
-                    }
                     if (user != null && user.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
                         nameStatusSlug = ((TLRPC.TL_emojiStatusCollectible) user.emoji_status).slug;
                     }
                     return UserObject.getEmojiStatusDocumentId(user);
                 } else {
                     TLRPC.Chat chat = MessagesController.getInstance(currentAccount).getChat(-did);
-                    if (chat != null && !chat.verified) { // OperaGram: verified shows only the check
+                    if (chat != null) {
                         if (chat.emoji_status instanceof TLRPC.TL_emojiStatusCollectible) {
                             nameStatusSlug = ((TLRPC.TL_emojiStatusCollectible) chat.emoji_status).slug;
                         }

@@ -1326,14 +1326,11 @@ public class SettingsActivity extends BaseFragment implements NotificationCenter
          * OperaGram: an account row's emoji status, or the premium star when the account has none (as the Settings
          * account rows show it). The drawable must be bound to the row's account (setCurrentAccount): the custom
          * emoji document id belongs to that account's server, the active account (maybe on another server) can't
-         * resolve it. A verified (official) account shows only its verification check, as the dialogs list does:
-         * no emoji status and no premium star.
+         * resolve it.
          */
         public static void bindEmojiStatus(AnimatedEmojiDrawable.SwapAnimatedEmojiDrawable drawable, TLRPC.User user, int color) {
             final Long emojiStatusId = UserObject.getEmojiStatusDocumentId(user);
-            if (user != null && user.verified) {
-                drawable.set((Drawable) null, false);
-            } else if (emojiStatusId != null && emojiStatusId != 0) {
+            if (emojiStatusId != null && emojiStatusId != 0) {
                 drawable.set(emojiStatusId, false);
             } else if (user != null && user.premium) {
                 drawable.set(ApplicationLoader.applicationContext.getResources().getDrawable(R.drawable.msg_premium_liststar).mutate(), false);

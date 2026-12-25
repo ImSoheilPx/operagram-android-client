@@ -687,15 +687,7 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
             botVerification.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
             nameTextView.setLeftDrawable(botVerification);
         }
-        if (currentUser != null && currentUser.verified && !currentUser.scam && !currentUser.fake) {
-            // OperaGram: a verified user shows only the verification check (no premium star / emoji status)
-            if (verifiedDrawable == null) {
-                Theme.createDialogsResources(getContext());
-                verifiedDrawable = new org.telegram.ui.Components.CombinedDrawable(Theme.dialogs_verifiedDrawable, Theme.dialogs_verifiedCheckDrawable);
-            }
-            nameTextView.setRightDrawable(verifiedDrawable);
-            nameTextView.setRightDrawableTopPadding(-dp(0.5f));
-        } else if (currentUser != null && MessagesController.getInstance(currentAccount).isPremiumUser(currentUser) && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked()) {
+        if (currentUser != null && (DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0 || MessagesController.getInstance(currentAccount).isPremiumUser(currentUser) && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked())) {
             if (DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0) {
                 emojiStatus.set(DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status), false);
                 emojiStatus.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
@@ -716,6 +708,13 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
                 }
                 nameTextView.setRightDrawable(premiumDrawable);
             }
+            nameTextView.setRightDrawableTopPadding(-dp(0.5f));
+        } else if (currentUser != null && currentUser.verified && !currentUser.scam && !currentUser.fake) {
+            if (verifiedDrawable == null) {
+                Theme.createDialogsResources(getContext());
+                verifiedDrawable = new org.telegram.ui.Components.CombinedDrawable(Theme.dialogs_verifiedDrawable, Theme.dialogs_verifiedCheckDrawable);
+            }
+            nameTextView.setRightDrawable(verifiedDrawable);
             nameTextView.setRightDrawableTopPadding(-dp(0.5f));
         } else {
             nameTextView.setRightDrawable(null);

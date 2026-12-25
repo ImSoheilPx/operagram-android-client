@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag
         required: true
-        default: v0.2.4
+        default: v0.2.5
 permissions:
   contents: read
 concurrency:
@@ -109,4 +109,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Fix collectible wear badges, gift serials and profile appearance, channel statistics charts, and emoji pack installation.'
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Show emoji status next to verified peers in chats, dialogs and account lists.'
