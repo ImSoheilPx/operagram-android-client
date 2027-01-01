@@ -53,9 +53,14 @@ final class UsernameLogin extends SlideView {
         inviteBox = (OutlineTextContainerView) invite.getParent();
         inviteBox.setVisibility(GONE);
         message = text("", 14);
+        message.setMinHeight(dp(32));
         register = text(fa ? "ساخت حساب" : "Create account", 16);
-        register.setOnClickListener(v -> submit(true));
-        fallback = text(fa ? "ورود با شماره برای حساب‌های قبلی ناقص" : "Phone login for incomplete accounts", 14);
+        register.setOnClickListener(v -> {
+            if (busy) return;
+            if (isInviting()) setInvitationStep(false);
+            else submit(true);
+        });
+        fallback = text(fa ? "ورود با شمارهٔ حساب قبلی" : "Existing account by phone", 14);
         fallback.setOnClickListener(v -> { if (!busy) { clearSecrets(); phone.run(); } });
         name.setOnEditorActionListener((v, action, event) -> {password.requestFocus(); return true;});
         password.setImeOptions(EditorInfo.IME_ACTION_DONE);
@@ -103,6 +108,24 @@ final class UsernameLogin extends SlideView {
         message.setTextColor(Theme.getColor(Theme.key_text_RedRegular));
     }
 
+    boolean isInviting() { return inviteBox.getVisibility() == VISIBLE; }
+
+    void setInvitationStep(boolean show) {
+        if (busy) return;
+        message.setText("");
+        title.setText(show ? (fa ? "ساخت حساب" : "Create account") : "OperaGram");
+        ((View) name.getParent()).setVisibility(show ? GONE : VISIBLE);
+        ((View) password.getParent()).setVisibility(show ? GONE : VISIBLE);
+        inviteBox.setVisibility(show ? VISIBLE : GONE);
+        fallback.setVisibility(show ? GONE : VISIBLE);
+        register.setText(show ? (fa ? "ویرایش اطلاعات ورود" : "Edit credentials")
+                              : (fa ? "ساخت حساب" : "Create account"));
+        if (!show) invite.setText("");
+        EditText focus = show ? invite : name;
+        focus.requestFocus();
+        focus.post(() -> { if (active() && focus.hasFocus()) AndroidUtilities.showKeyboard(focus); });
+    }
+
     @Override public void onNextPressed(String code) { submit(inviteBox.getVisibility() == VISIBLE); }
     @Override public void onShow() {
         if (!hasFocus()) name.requestFocus();
@@ -130,8 +153,7 @@ final class UsernameLogin extends SlideView {
         }
         String code = invite.getText().toString().trim();
         if (create && inviteOnly && code.isEmpty()) {
-            inviteBox.setVisibility(View.VISIBLE);
-            invite.requestFocus();
+            if (!isInviting()) { setInvitationStep(true); return; }
             fail(fa ? "کد دعوت را وارد کنید." : "Enter your invitation code to continue.");
             return;
         }

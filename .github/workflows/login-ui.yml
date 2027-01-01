@@ -46,7 +46,7 @@ jobs:
             android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', 'TMessagesProj/build.gradle', '.gitmodules', 'gradle.properties') }}
       - name: Build signed universal APK
         env:
-          VERSION: v0.2.7
+          VERSION: v0.2.8
         run: |
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           chmod +x gradlew

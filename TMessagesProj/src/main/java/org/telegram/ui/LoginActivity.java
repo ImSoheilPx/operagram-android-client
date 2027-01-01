@@ -1151,6 +1151,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
 
     @Override
     public boolean onBackPressed(boolean invoked) {
+        if (currentViewNum == VIEW_PHONE_INPUT && views[currentViewNum] instanceof UsernameLogin) {
+            UsernameLogin login = (UsernameLogin) views[currentViewNum];
+            if (login.isInviting()) {
+                if (invoked) login.setInvitationStep(false);
+                return false;
+            }
+        }
         if (emailChangeIsSuggestion && currentViewNum == VIEW_ADD_EMAIL) {
             return false;
         }

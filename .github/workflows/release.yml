@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag
         required: true
-        default: v0.2.7
+        default: v0.2.8
 permissions:
   contents: read
 concurrency:
@@ -109,4 +109,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Use the native sign-in page for username, password and invitation entry.'
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Separate invitation entry from credentials on small screens and support returning to edit them.'

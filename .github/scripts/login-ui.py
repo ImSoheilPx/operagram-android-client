@@ -24,19 +24,26 @@ shell("settings","put","secure","show_ime_with_hard_keyboard","1")
 shell("svc","wifi","disable")
 shell("svc","data","disable")
 shell("monkey","-p","com.operagram.messenger","-c","android.intent.category.LAUNCHER","1")
-time.sleep(9)
+time.sleep(17)
 nodes=snap("login")
-for _ in range(2):
+for _ in range(4):
     if any(n.get('password')=='true' for n in nodes):break
-    tap(match(nodes,"don't allow|not now|cancel|continue"))
+    button=next((n for n in nodes if re.search("don't allow|not now|cancel|continue",n.get("text",""),re.I)),None)
+    if button is not None:tap(button)
     nodes=snap("login")
-fields=[n for n in nodes if 'EditText' in n.get('class','') or n.get('password')=='true']
-assert len(fields)==2
-tap(fields[0])
+def field(nodes,pw):
+    return next(n for n in nodes if "EditText" in n.get("class","") and n.get("password")==pw)
+tap(field(nodes,"false"))
+time.sleep(2)
+nodes=snap("login")
 shell("input","text","OperaDemo")
-tap(fields[1])
-shell("input","text","Example123")
+nodes=snap("name")
+tap(field(nodes,"true"))
+nodes=snap("focused")
+assert field(nodes,"true").get("focused")=="true"
+shell("input","text","DemoOnly123")
 nodes=snap("filled")
+assert field(nodes,"false").get('text')=="OperaDemo"
 if b'mInputShown=true' in shell("dumpsys","input_method"):shell("input","keyevent",4)
 nodes=snap("credentials")
 tap(match(nodes,"create account"))
@@ -44,4 +51,6 @@ nodes=snap("invitation")
 if b'mInputShown=true' in shell("dumpsys","input_method"):shell("input","keyevent",4)
 nodes=snap("register")
 match(nodes,"invitation code")
-assert any(n.get("password")=="true" for n in nodes)
+tap(match(nodes,"edit credentials"))
+nodes=snap("returned")
+assert field(nodes,"false").get('text')=="OperaDemo" and field(nodes,"true").get('password')=='true'
