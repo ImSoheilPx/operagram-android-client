@@ -1,0 +1,72 @@
+name: Offline username login screenshots
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  screenshots:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+      - name: Verify local and remote photo cache names
+        run: |
+          mkdir -p "$RUNNER_TEMP/photo-cache-tests"
+          javac -d "$RUNNER_TEMP/photo-cache-tests" TMessagesProj/src/main/java/org/telegram/operagram/PhotoCacheKey.java tests/java/PhotoCacheKeyTest.java
+          java -cp "$RUNNER_TEMP/photo-cache-tests" PhotoCacheKeyTest
+      - name: Install Android toolchain
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Free runner disk
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android/sdk/ndk/25* /usr/local/lib/android/sdk/ndk/26*
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Use disposable signing and simulate Add Account policy only in this checkout
+        run: |
+          keytool -genkeypair -keystore TMessagesProj/config/release.keystore -storepass disposable -keypass disposable -alias demo -keyalg RSA -validity 1 -dname CN=Demo
+          printf 'RELEASE_STORE_PASSWORD=disposable\nRELEASE_KEY_PASSWORD=disposable\nRELEASE_KEY_ALIAS=demo\n' > signing.properties
+          ui=TMessagesProj/src/main/java/org/telegram/ui
+          sed -i 's/return new IntroActivity();/return new ServerSelectFragment(1);/' "$ui/LaunchActivity.java"
+          sed -i 's/loading.post(this::connectOperaGram);/loading.postDelayed(() -> applyLoginPolicy(loading, true, true, false), 400);/' "$ui/ServerSelectFragment.java"
+      - uses: actions/cache/restore@v4
+        id: native
+        with:
+          path: |
+            TMessagesProj/.cxx
+            TMessagesProj/build/intermediates/cxx
+          key: android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', 'TMessagesProj/build.gradle', '.gitmodules', 'gradle.properties') }}-${{ github.run_id }}
+          restore-keys: |
+            android-native-${{ runner.os }}-${{ hashFiles('TMessagesProj/jni/CMakeLists.txt', 'TMessagesProj/build.gradle', '.gitmodules', 'gradle.properties') }}
+      - name: Build signed universal APK
+        env:
+          VERSION: v0.2.7
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          chmod +x gradlew
+          ./gradlew :TMessagesProj_AppStandalone:assembleAfatStandalone --no-daemon --max-workers=2 -POPERAGRAM_BUILD="${VERSION#v}" -PAPP_VERSION_NAME="${VERSION#v}" --stacktrace
+      - name: Enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            adb install --no-streaming TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk
+            python3 .github/scripts/login-ui.py || (adb logcat -b crash -d && exit 1)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: username-login
+          path: screens/*.png
