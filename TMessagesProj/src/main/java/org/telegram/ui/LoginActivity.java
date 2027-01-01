@@ -717,7 +717,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         keyboardView.setViewToFindFocus(slideViewsContainer);
         keyboardLinearLayout.addView(keyboardView, LayoutHelper.createLinear(LayoutHelper.MATCH_PARENT, CustomPhoneKeyboardView.KEYBOARD_HEIGHT_DP));
 
-        views[VIEW_PHONE_INPUT] = (emailSignupEnabled && activityMode == MODE_LOGIN) ? new EmailSignupView(context) : new PhoneView(context);
+        views[VIEW_PHONE_INPUT] = initialLoginView(context);
         views[VIEW_PHONE_FALLBACK] = new PhoneView(context);
         views[VIEW_CODE_MESSAGE] = new LoginActivitySmsView(context, AUTH_TYPE_MESSAGE);
         views[VIEW_CODE_SMS] = new LoginActivitySmsView(context, AUTH_TYPE_SMS);
@@ -745,6 +745,9 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         }
 
         Bundle savedInstanceState = activityMode == MODE_LOGIN ? loadCurrentState(newAccount, currentAccount) : null;
+        if (savedInstanceState != null && savedInstanceState.getInt("currentViewNum", 0) == VIEW_PHONE_FALLBACK) {
+            savedInstanceState = null;
+        }
         if (savedInstanceState != null) {
             int viewNum = savedInstanceState.getInt("currentViewNum", 0);
             if (viewNum < 0 || viewNum >= views.length)
@@ -865,7 +868,7 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
                 boolean needFloatingButton = a == VIEW_PHONE_INPUT || a == VIEW_REGISTER ||
                         a == VIEW_PASSWORD || a == VIEW_NEW_PASSWORD_STAGE_1 || a == VIEW_NEW_PASSWORD_STAGE_2 ||
                         a == VIEW_ADD_EMAIL;
-                showDoneButton(needFloatingButton, false);
+                showDoneButton(needFloatingButton && v.getClass() != SlideView.class, false);
                 if (a == VIEW_CODE_MESSAGE || a == VIEW_CODE_SMS || a == VIEW_CODE_FLASH_CALL || a == VIEW_CODE_CALL) {
                     currentDoneType = DONE_TYPE_ACTION;
                 }
@@ -1025,13 +1028,13 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
         boolean granted = grantResults[0] == PackageManager.PERMISSION_GRANTED;
         if (requestCode == 6) {
             checkPermissions = false;
-            if (currentViewNum == VIEW_PHONE_INPUT) {
+            if (views[currentViewNum] instanceof PhoneView) {
                 ((PhoneView)views[currentViewNum]).confirmedNumber = true;
                 views[currentViewNum].onNextPressed(null);
             }
         } else if (requestCode == BasePermissionsActivity.REQUEST_CODE_CALLS) {
             checkShowPermissions = false;
-            if (currentViewNum == VIEW_PHONE_INPUT) {
+            if (views[currentViewNum] instanceof PhoneView) {
                 ((PhoneView) views[currentViewNum]).fillNumber();
             }
         } else if (requestCode == BasePermissionsActivity.REQUEST_CODE_OPEN_CAMERA) {
@@ -1705,20 +1708,29 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private boolean pendingSwitchingAccount;
-    private boolean startUsernameLogin, usernameInviteOnly;
-
-    @Override
-    public void onBecomeFullyVisible() {
-        super.onBecomeFullyVisible();
-        if (startUsernameLogin && getParentActivity() != null) {
-            startUsernameLogin = false;
-            new UsernameLogin(this, usernameInviteOnly, this::onAuthSuccess).show();
-        }
+    protected SlideView initialLoginView(Context context) {
+        return (emailSignupEnabled && activityMode == MODE_LOGIN) ? new EmailSignupView(context) : new PhoneView(context);
     }
 
-    void useUsernameLogin(boolean inviteOnly) {
-        startUsernameLogin = true;
-        usernameInviteOnly = inviteOnly;
+    protected void applyLoginPolicy(SlideView loading, boolean username, boolean inviteOnly, boolean email) {
+        if (isFinished || views[VIEW_PHONE_INPUT] != loading || loading.getParent() != slideViewsContainer) return;
+        setEmailSignupEnabled(!username && email);
+        SlideView form = username
+                ? new UsernameLogin(loading.getContext(), this, inviteOnly, this::onAuthSuccess,
+                        () -> setPage(VIEW_PHONE_FALLBACK, true, null, false))
+                : (email ? new EmailSignupView(loading.getContext()) : new PhoneView(loading.getContext()));
+        int index = slideViewsContainer.indexOfChild(loading);
+        android.view.ViewGroup.LayoutParams params = loading.getLayoutParams();
+        slideViewsContainer.removeView(loading);
+        views[VIEW_PHONE_INPUT] = form;
+        form.setVisibility(currentViewNum == VIEW_PHONE_INPUT ? View.VISIBLE : View.GONE);
+        slideViewsContainer.addView(form, index, params);
+        form.updateColors();
+        if (currentViewNum == VIEW_PHONE_INPUT) {
+            setCustomKeyboardVisible(form.hasCustomKeyboard(), false);
+            showDoneButton(true, false);
+            form.onShow();
+        }
     }
 
     /**
