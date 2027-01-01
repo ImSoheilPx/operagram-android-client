@@ -64,7 +64,8 @@ android {
 
     packaging {
         jniLibs {
-            useLegacyPackaging = true
+            // Map page-aligned native libraries directly from the APK on API 23+.
+            useLegacyPackaging = false
         }
     }
 

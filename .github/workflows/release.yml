@@ -79,6 +79,7 @@ jobs:
           mkdir release
           cp TMessagesProj_AppStandalone/build/outputs/apk/afat/standalone/app.apk release/OperaGram.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose release/OperaGram.apk
+          "$ANDROID_HOME/build-tools/36.0.0/zipalign" -c -P 16 4 release/OperaGram.apk
           unzip -t release/OperaGram.apk
           cd release
           sha256sum OperaGram.apk > SHA256SUMS
@@ -109,4 +110,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Separate invitation entry from credentials on small screens and support returning to edit them.'
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Use page-aligned native libraries and verify clean installs and upgrades on Android 17. Separate invitation entry from credentials on small screens and support returning to edit them.'
