@@ -455,11 +455,7 @@ public class ApplicationLoader extends Application {
         if (isPushServiceEnabled()) {
             try {
                 Intent intent = new Intent(applicationContext, NotificationsService.class);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    applicationContext.startForegroundService(intent);
-                } else {
-                    applicationContext.startService(intent);
-                }
+                applicationContext.startService(intent);
             } catch (Throwable e) {
                 FileLog.e(e);
             }

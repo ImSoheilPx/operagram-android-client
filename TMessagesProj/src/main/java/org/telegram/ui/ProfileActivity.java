@@ -12129,7 +12129,7 @@ public class ProfileActivity extends BaseFragment implements NotificationCenter.
     }
 
     private Drawable getScamDrawable(int type) {
-        if (scamDrawable == null) {
+        if (scamDrawable == null || scamDrawable.getType() != type) {
             scamDrawable = new ScamDrawable(11, type);
             scamDrawable.setColor(getThemedColor(Theme.key_avatar_subtitleInProfileBlue));
         }

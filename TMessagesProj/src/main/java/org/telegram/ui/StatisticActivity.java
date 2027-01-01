@@ -2871,16 +2871,15 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
         }
 
         private Quadruple<String, String, Boolean, Boolean> prepare(TL_stats.TL_statsAbsValueAndPrev valueAndPrev) {
-            int dif = (int) (valueAndPrev.current - valueAndPrev.previous);
-            float difPercent = valueAndPrev.previous == 0 ? 0 : Math.abs(dif / (float) valueAndPrev.previous * 100f);
-            String primary = AndroidUtilities.formatWholeNumber((int) valueAndPrev.current, 0);
-            String secondary;
-            if (dif == 0 || difPercent == 0) {
-                secondary = "";
-            } else if (difPercent == (int) difPercent) {
-                secondary = String.format(Locale.ENGLISH, "%s (%d%s)", (dif > 0 ? "+" : "") + AndroidUtilities.formatWholeNumber(dif, 0), (int) difPercent, "%");
-            } else {
-                secondary = String.format(Locale.ENGLISH, "%s (%.1f%s)", (dif > 0 ? "+" : "") + AndroidUtilities.formatWholeNumber(dif, 0), difPercent, "%");
+            double dif = valueAndPrev.current - valueAndPrev.previous;
+            java.text.DecimalFormat format = new java.text.DecimalFormat("0.##", java.text.DecimalFormatSymbols.getInstance(Locale.ENGLISH));
+            String primary = format.format(valueAndPrev.current);
+            String secondary = "";
+            if (dif != 0) {
+                secondary = (dif > 0 ? "+" : "") + format.format(dif);
+                if (valueAndPrev.previous > 0) {
+                    secondary += " (" + format.format(Math.abs(dif * 100 / valueAndPrev.previous)) + "%)";
+                }
             }
             boolean up = dif >= 0;
             boolean isSectionVisible = dif != 0 || valueAndPrev.current != 0;
@@ -2930,34 +2929,19 @@ public class StatisticActivity extends BaseFragment implements NotificationCente
             }
             followersUp = dif >= 0;
 
-            dif = (int) (stats.shares_per_post.current - stats.shares_per_post.previous);
-            difPercent = stats.shares_per_post.previous == 0 ? 0 : Math.abs(dif / (float) stats.shares_per_post.previous * 100f);
+            quadrupleData = prepare(stats.shares_per_post);
             sharesTitle = getString("SharesPerPost", R.string.SharesPerPost);
-            sharesPrimary = AndroidUtilities.formatWholeNumber((int) stats.shares_per_post.current, 0);
-
-            if (dif == 0 || difPercent == 0) {
-                sharesSecondary = "";
-            } else if (difPercent == (int) difPercent) {
-                sharesSecondary = String.format(Locale.ENGLISH, "%s (%d%s)", (dif > 0 ? "+" : "") + AndroidUtilities.formatWholeNumber(dif, 0), (int) difPercent, "%");
-            } else {
-                sharesSecondary = String.format(Locale.ENGLISH, "%s (%.1f%s)", (dif > 0 ? "+" : "") + AndroidUtilities.formatWholeNumber(dif, 0), difPercent, "%");
-            }
-            sharesUp = dif >= 0;
-
-            dif = (int) (stats.views_per_post.current - stats.views_per_post.previous);
-            difPercent = stats.views_per_post.previous == 0 ? 0 : Math.abs(dif / (float) stats.views_per_post.previous * 100f);
+            sharesPrimary = quadrupleData.fist;
+            sharesSecondary = quadrupleData.second;
+            sharesUp = quadrupleData.third;
+            quadrupleData = prepare(stats.views_per_post);
             viewsTitle = getString("ViewsPerPost", R.string.ViewsPerPost);
-            viewsPrimary = AndroidUtilities.formatWholeNumber((int) stats.views_per_post.current, 0);
-            if (dif == 0 || difPercent == 0) {
-                viewsSecondary = "";
-            } else if (difPercent == (int) difPercent) {
-                viewsSecondary = String.format(Locale.ENGLISH, "%s (%d%s)", (dif > 0 ? "+" : "") + AndroidUtilities.formatWholeNumber(dif, 0), (int) difPercent, "%");
-            } else {
-                viewsSecondary = String.format(Locale.ENGLISH, "%s (%.1f%s)", (dif > 0 ? "+" : "") + AndroidUtilities.formatWholeNumber(dif, 0), difPercent, "%");
-            }
-            viewsUp = dif >= 0;
+            viewsPrimary = quadrupleData.fist;
+            viewsSecondary = quadrupleData.second;
+            viewsUp = quadrupleData.third;
 
-            difPercent = (float) (stats.enabled_notifications.part / stats.enabled_notifications.total * 100f);
+            difPercent = stats.enabled_notifications != null && stats.enabled_notifications.total > 0
+                    ? (float) (stats.enabled_notifications.part / stats.enabled_notifications.total * 100) : 0;
             notificationsTitle = getString("EnabledNotifications", R.string.EnabledNotifications);
             if (difPercent == (int) difPercent) {
                 notificationsPrimary = String.format(Locale.ENGLISH, "%d%s", (int) difPercent, "%");

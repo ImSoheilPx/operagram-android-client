@@ -138,7 +138,6 @@ public class OperagramServers {
     public static List<OperagramServer> listServers() {
         List<OperagramServer> result = new ArrayList<>();
         result.add(operagramServer());
-        result.add(telegramServer());
         return result;
     }
 

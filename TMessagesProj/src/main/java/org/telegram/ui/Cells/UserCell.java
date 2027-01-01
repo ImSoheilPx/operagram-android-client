@@ -687,7 +687,14 @@ public class UserCell extends FrameLayout implements NotificationCenter.Notifica
             botVerification.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));
             nameTextView.setLeftDrawable(botVerification);
         }
-        if (currentUser != null && (DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0 || MessagesController.getInstance(currentAccount).isPremiumUser(currentUser) && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked())) {
+        boolean scam = currentUser != null ? currentUser.scam : currentChat != null && currentChat.scam;
+        boolean fake = currentUser != null ? currentUser.fake : currentChat != null && currentChat.fake;
+        if (scam || fake) {
+            org.telegram.ui.Components.ScamDrawable warning = new org.telegram.ui.Components.ScamDrawable(11, scam ? 0 : 1);
+            warning.setColor(Theme.getColor(Theme.key_text_RedRegular, resourcesProvider));
+            nameTextView.setRightDrawable(warning);
+            nameTextView.setRightDrawableTopPadding(0);
+        } else if (currentUser != null && (DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0 || MessagesController.getInstance(currentAccount).isPremiumUser(currentUser) && !MessagesController.getInstance(currentAccount).premiumFeaturesBlocked())) {
             if (DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status) != 0) {
                 emojiStatus.set(DialogObject.getEmojiStatusDocumentId(currentUser.emoji_status), false);
                 emojiStatus.setColor(Theme.getColor(Theme.key_chats_verifiedBackground, resourcesProvider));

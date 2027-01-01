@@ -1705,6 +1705,21 @@ public class LoginActivity extends BaseFragment implements NotificationCenter.No
     }
 
     private boolean pendingSwitchingAccount;
+    private boolean startUsernameLogin, usernameInviteOnly;
+
+    @Override
+    public void onBecomeFullyVisible() {
+        super.onBecomeFullyVisible();
+        if (startUsernameLogin && getParentActivity() != null) {
+            startUsernameLogin = false;
+            new UsernameLogin(this, usernameInviteOnly, this::onAuthSuccess).show();
+        }
+    }
+
+    void useUsernameLogin(boolean inviteOnly) {
+        startUsernameLogin = true;
+        usernameInviteOnly = inviteOnly;
+    }
 
     /**
      * OperaGram: the stock "already logged in" check runs before auth.sendCode and

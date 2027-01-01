@@ -130,6 +130,12 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
     private boolean drawPremium;
     private boolean drawSpam;
 
+    private ScamDrawable warningBadge() {
+        if (user != null ? user.scam : chat != null && chat.scam) return Theme.dialogs_scamDrawable;
+        if (user != null ? user.fake : chat != null && chat.fake) return Theme.dialogs_fakeDrawable;
+        return Theme.dialogs_spamDrawable;
+    }
+
     private boolean showPremiumBlocked;
     private final AnimatedFloat premiumBlockedT = new AnimatedFloat(this, 0, 350, CubicBezierInterpolator.EASE_OUT_QUINT);
     private boolean premiumBlocked;
@@ -447,7 +453,9 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             updateStatus(false, null, null, false);
         } else if (chat != null) {
             dialog_id = -chat.id;
-            drawCheck = chat.verified;
+            drawSpam = chat.scam || chat.fake;
+            if (drawSpam) warningBadge().checkText();
+            drawCheck = !drawSpam && chat.verified;
             if (chat.monoforum) {
                 TLRPC.Chat mfChat = MessagesController.getInstance(currentAccount).getChat(chat.linked_monoforum_id);
                 if (mfChat != null) {
@@ -468,12 +476,12 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
                 nameLeft = dp(11);
             }
             nameLockTop = dp(21);
-            drawSpam = isSpamMarked(user);
+            drawSpam = user.scam || user.fake || isSpamMarked(user);
             drawCheck = !drawSpam && user.verified;
             drawPremium = !drawSpam && !savedMessages && MessagesController.getInstance(currentAccount).isPremiumUser(user);
             updateStatus(drawCheck, user, null, false);
             if (drawSpam) {
-                Theme.dialogs_spamDrawable.checkText();
+                warningBadge().checkText();
             }
         } else if (contact != null) {
             dialog_id = 0;
@@ -638,7 +646,7 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             }
         }
         if (drawSpam) {
-            final int w = dp(6) + Theme.dialogs_spamDrawable.getIntrinsicWidth();
+            final int w = dp(6) + warningBadge().getIntrinsicWidth();
             nameWidth -= w;
             if (LocaleController.isRTL) {
                 nameLeft += w;
@@ -1020,7 +1028,7 @@ public class ProfileSearchCell extends BaseCell implements NotificationCenter.No
             statusDrawable.draw(canvas);
 
             if (drawSpam) {
-                final ScamDrawable spamDrawable = Theme.dialogs_spamDrawable;
+                final ScamDrawable spamDrawable = warningBadge();
                 if (LocaleController.isRTL) {
                     if (nameLayout.getLineLeft(0) == 0) {
                         x = nameLeft - dp(6) - spamDrawable.getIntrinsicWidth();
