@@ -2025,7 +2025,7 @@ public class EmojiView extends FrameLayout implements
 
                     @Override
                     protected void onLayout(boolean changed, int l, int t, int r, int b) {
-                        if (firstGifAttach && gifAdapter.getItemCount() > 1) {
+                        if (firstGifAttach && gifAdapter.getItemCount() > 0) {
                             ignoreLayout = true;
                             gifLayoutManager.scrollToPositionWithOffset(0, 0);
                             gifSearchField.setVisibility(VISIBLE);
@@ -2053,19 +2053,11 @@ public class EmojiView extends FrameLayout implements
                     public void getItemOffsets(@NonNull android.graphics.Rect outRect, @NonNull View view, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
                         int position = parent.getChildAdapterPosition(view);
 
-                        if (gifGridView.getAdapter() == gifAdapter && position == gifAdapter.trendingSectionItem) {
+                        if (position == RecyclerView.NO_POSITION || position == gifAdapter.trendingSectionItem && parent.getAdapter() == gifAdapter) {
                             outRect.set(0, 0, 0, 0);
                             return;
                         }
-
-                        if (position != 0 || !gifAdapter.addSearch) {
-                            outRect.left = 0;
-                            outRect.bottom = 0;
-                            outRect.top = AndroidUtilities.dp(2);
-                            outRect.right = gifLayoutManager.isLastInRow(position - (gifAdapter.addSearch ? 1 : 0)) ? 0 : AndroidUtilities.dp(2);
-                        } else {
-                            outRect.set(0, 0, 0, 0);
-                        }
+                        outRect.set(0, AndroidUtilities.dp(2), gifLayoutManager.isLastInRow(position) ? 0 : AndroidUtilities.dp(2), 0);
                     }
                 });
                 gifGridView.setPadding(0, searchFieldHeight, 0, AndroidUtilities.dp(44) + bottomInset);
@@ -2078,24 +2070,11 @@ public class EmojiView extends FrameLayout implements
                     if (delegate == null) {
                         return;
                     }
-                    if (gifAdapter.addSearch) {
-                        position--;
-                    }
                     if (gifGridView.getAdapter() == gifAdapter) {
-                        if (position < 0) {
-                            return;
-                        }
-                        if (position < gifAdapter.recentItemsCount) {
+                        if (position >= 0 && position < gifAdapter.recentItemsCount) {
                             delegate.onGifSelected(view, recentGifs.get(position), null, "gif", true, 0, 0);
-                        } else {
-                            int resultPos = position;
-                            if (gifAdapter.recentItemsCount > 0) {
-                                resultPos -= gifAdapter.recentItemsCount;
-                                resultPos--; // trending section item
-                            }
-                            if (resultPos >= 0 && resultPos < gifAdapter.results.size()) {
-                                delegate.onGifSelected(view, gifAdapter.results.get(resultPos), null, gifAdapter.bot, true, 0, 0);
-                            }
+                        } else if (gifAdapter.firstResultItem >= 0 && position >= gifAdapter.firstResultItem && position < gifAdapter.getItemCount()) {
+                            delegate.onGifSelected(view, gifAdapter.results.get(position - gifAdapter.firstResultItem), null, gifAdapter.bot, true, 0, 0);
                         }
                     } else if (gifGridView.getAdapter() == gifSearchAdapter) {
                         if (position < 0 || position >= gifSearchAdapter.results.size()) {
@@ -2141,7 +2120,7 @@ public class EmojiView extends FrameLayout implements
                         if (page == gifTrendingTabNum && gifAdapter.trendingSectionItem >= 1) {
                             gifLayoutManager.scrollToPositionWithOffset(gifAdapter.trendingSectionItem, -AndroidUtilities.dp(4));
                         } else {
-                            gifLayoutManager.scrollToPositionWithOffset(delegate != null && delegate.isExpanded() ? 0 : 1, 0);
+                            gifLayoutManager.scrollToPositionWithOffset(0, 0);
                         }
                         if (page == gifTrendingTabNum) {
                             final ArrayList<String> gifSearchEmojies = MessagesController.getInstance(currentAccount).gifSearchEmojies;
@@ -6364,7 +6343,7 @@ public class EmojiView extends FrameLayout implements
         long prevHash = MediaDataController.calcDocumentsHash(recentGifs, Integer.MAX_VALUE);
         recentGifs = MediaDataController.getInstance(currentAccount).getRecentGifs();
         long newHash = MediaDataController.calcDocumentsHash(recentGifs, Integer.MAX_VALUE);
-        if (gifTabs != null && prevSize == 0 && !recentGifs.isEmpty() || prevSize != 0 && recentGifs.isEmpty()) {
+        if (gifTabs != null && (prevSize == 0) != recentGifs.isEmpty()) {
             updateGifTabs();
         }
         if ((prevSize != recentGifs.size() || prevHash != newHash) && gifAdapter != null) {
@@ -8718,7 +8697,6 @@ public class EmojiView extends FrameLayout implements
         private final Context context;
         private final boolean withRecent;
         private final GifProgressEmptyView progressEmptyView;
-        private final int maxRecentRowsCount;
 
         private int reqId;
         private TLRPC.User bot;
@@ -8737,22 +8715,15 @@ public class EmojiView extends FrameLayout implements
         private int trendingSectionItem = -1;
         private int firstResultItem = -1;
 
-        private boolean addSearch;
-
         private boolean showTrendingWhenSearchEmpty;
 
         public GifAdapter(Context context) {
-            this(context, false, 0);
+            this(context, false);
         }
 
         public GifAdapter(Context context, boolean withRecent) {
-            this(context, withRecent, withRecent ? Integer.MAX_VALUE : 0);
-        }
-
-        public GifAdapter(Context context, boolean withRecent, int maxRecentRowsCount) {
             this.context = context;
             this.withRecent = withRecent;
-            this.maxRecentRowsCount = maxRecentRowsCount;
             this.progressEmptyView = withRecent ? null : new GifProgressEmptyView(context);
         }
 
@@ -8768,9 +8739,7 @@ public class EmojiView extends FrameLayout implements
 
         @Override
         public int getItemViewType(int position) {
-            if (position == 0 && addSearch) {
-                return 1; // search field
-            } else if (withRecent && position == trendingSectionItem) {
+            if (withRecent && position == trendingSectionItem) {
                 return 2; // trending section
             } else if (!withRecent && results.isEmpty()) {
                 return 3; // progress empty view
@@ -8787,10 +8756,6 @@ public class EmojiView extends FrameLayout implements
                     cell.setIsKeyboard(true);
                     cell.setCanPreviewGif(true);
                     view = cell;
-                    break;
-                case 1:
-                    view = new View(getContext());
-                    view.setLayoutParams(new RecyclerView.LayoutParams(LayoutHelper.MATCH_PARENT, searchFieldHeight));
                     break;
                 case 2:
                     final StickerSetNameCell cell1 = new StickerSetNameCell(context, false, resourcesProvider, glassDesign);
@@ -8818,7 +8783,7 @@ public class EmojiView extends FrameLayout implements
                     if (firstResultItem >= 0 && position >= firstResultItem) {
                         cell.setLink(results.get(position - firstResultItem), bot, true, false, false, true);
                     } else {
-                        cell.setGif(recentGifs.get(position - (addSearch ? 1 : 0)), false);
+                        cell.setGif(recentGifs.get(position), false);
                     }
                     break;
                 }
@@ -8827,7 +8792,6 @@ public class EmojiView extends FrameLayout implements
 
         @Override
         public void notifyDataSetChanged() {
-            updateRecentItemsCount();
             updateItems();
             super.notifyDataSetChanged();
         }
@@ -8836,14 +8800,9 @@ public class EmojiView extends FrameLayout implements
             trendingSectionItem = -1;
             firstResultItem = -1;
 
-            itemsCount = 0;
-            if (addSearch) {
-                itemsCount++;// search field
-            }
-
-            if (withRecent) {
-                itemsCount += recentItemsCount;
-            }
+            // The search field is an overlay. Each adapter position is a grid cell.
+            recentItemsCount = withRecent ? recentGifs.size() : 0;
+            itemsCount = recentItemsCount;
 
             if (!results.isEmpty()) {
                 if (withRecent && recentItemsCount > 0) {
@@ -8853,49 +8812,6 @@ public class EmojiView extends FrameLayout implements
                 itemsCount += results.size();
             } else if (!withRecent) {
                 itemsCount++; // progress empty view
-            }
-        }
-
-        private void updateRecentItemsCount() {
-            if (!withRecent || maxRecentRowsCount == 0) {
-                return;
-            }
-
-            if (maxRecentRowsCount == Integer.MAX_VALUE) {
-                recentItemsCount = recentGifs.size();
-                return;
-            }
-
-            if (gifGridView.getMeasuredWidth() == 0) {
-                return;
-            }
-
-            final int listWidth = gifGridView.getMeasuredWidth();
-            final int spanCount = gifLayoutManager.getSpanCount();
-            final int preferredRowSize = AndroidUtilities.dp(100);
-
-            int rowCount = 0;
-            int spanLeft = spanCount;
-            int currentItemsInRow = 0;
-            recentItemsCount = 0;
-
-            for (int i = 0, N = recentGifs.size(); i < N; i++) {
-                final Size size = gifLayoutManager.fixSize(gifLayoutManager.getSizeForItem(recentGifs.get(i)));
-                int requiredSpan = Math.min(spanCount, (int) Math.floor(spanCount * (size.width / size.height * preferredRowSize / listWidth)));
-                if (spanLeft < requiredSpan) { // move to a new row
-                    recentItemsCount += currentItemsInRow;
-                    if (++rowCount == maxRecentRowsCount) {
-                        break;
-                    }
-                    currentItemsInRow = 0;
-                    spanLeft = spanCount;
-                }
-                currentItemsInRow++;
-                spanLeft -= requiredSpan;
-            }
-
-            if (rowCount < maxRecentRowsCount) {
-                recentItemsCount += currentItemsInRow;
             }
         }
 
@@ -9089,27 +9005,12 @@ public class EmojiView extends FrameLayout implements
                     addedCount++;
                 }
                 searchEndReached = oldCount == results.size() || TextUtils.isEmpty(nextSearchOffset);
-                if (addedCount != 0) {
-                    if (!isEmoji || oldCount != 0) {
-                        updateItems();
-                        if (withRecent) {
-                            if (oldCount != 0) {
-                                notifyItemChanged(recentItemsCount + (gifAdapter.addSearch ? 1 : 0) + oldCount);
-                                notifyItemRangeInserted(recentItemsCount + (gifAdapter.addSearch ? 1 : 0) + oldCount + 1, addedCount);
-                            } else {
-                                notifyItemRangeInserted(recentItemsCount + (gifAdapter.addSearch ? 1 : 0), addedCount + 1);
-                            }
-                        } else {
-                            if (oldCount != 0) {
-                                notifyItemChanged(oldCount);
-                            }
-                            notifyItemRangeInserted(oldCount + (gifAdapter.addSearch ? 1 : 0), addedCount);
-                        }
-                    } else {
-                        notifyDataSetChanged();
-                    }
-                } else if (results.isEmpty()) {
+                if (oldCount == 0 || TextUtils.isEmpty(offset)) {
+                    // The first page can replace a placeholder or introduce a trending header.
                     notifyDataSetChanged();
+                } else if (addedCount > 0) {
+                    updateItems();
+                    notifyItemRangeInserted(firstResultItem + oldCount, addedCount);
                 }
             } else {
                 notifyDataSetChanged();
@@ -9190,66 +9091,24 @@ public class EmojiView extends FrameLayout implements
             setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
                 @Override
                 public int getSpanSize(int position) {
-                    if (position == 0 && gifAdapter.addSearch || gifGridView.getAdapter() == gifSearchAdapter && gifSearchAdapter.results.isEmpty()) {
-                        return getSpanCount();
-                    }
-                    return getSpanSizeForItem(position - (gifAdapter.addSearch ? 1 : 0));
+                    return getSpanSizeForItem(position);
                 }
             });
         }
 
         @Override
-        protected Size getSizeForItem(int i) {
-            TLRPC.Document document;
-            ArrayList<TLRPC.DocumentAttribute> attributes;
-            if (gifGridView.getAdapter() == gifAdapter) {
-                if (i > gifAdapter.recentItemsCount) {
-                    TLRPC.BotInlineResult result = gifAdapter.results.get(i - gifAdapter.recentItemsCount - 1);
-                    document = result.document;
-                    if (document != null) {
-                        attributes = document.attributes;
-                    } else if (result.content != null) {
-                        attributes = result.content.attributes;
-                    } else if (result.thumb != null) {
-                        attributes = result.thumb.attributes;
-                    } else {
-                        attributes = null;
-                    }
-                } else if (i == gifAdapter.recentItemsCount) {
-                    return null;
-                } else {
-                    document = recentGifs.get(i);
-                    attributes = document.attributes;
-                }
-            } else if (!gifSearchAdapter.results.isEmpty()) {
-                TLRPC.BotInlineResult result = gifSearchAdapter.results.get(i);
-                document = result.document;
-                if (document != null) {
-                    attributes = document.attributes;
-                } else if (result.content != null) {
-                    attributes = result.content.attributes;
-                } else if (result.thumb != null) {
-                    attributes = result.thumb.attributes;
-                } else {
-                    attributes = null;
-                }
-            } else {
-                document = null;
-                attributes = null;
+        protected Size getSizeForItem(int position) {
+            GifAdapter adapter = (GifAdapter) gifGridView.getAdapter();
+            if (adapter.getItemViewType(position) != 0) {
+                return null; // full-width section header or progress view
             }
-            return getSizeForItem(document, attributes);
-        }
-
-        @Override
-        protected int getFlowItemCount() {
-            if (gifGridView.getAdapter() == gifSearchAdapter && gifSearchAdapter.results.isEmpty()) {
-                return 0;
+            if (position < adapter.recentItemsCount) {
+                TLRPC.Document document = recentGifs.get(position);
+                return getSizeForItem(document, document.attributes);
             }
-            return getItemCount() - 1;
-        }
-
-        public Size getSizeForItem(TLRPC.Document document) {
-            return getSizeForItem(document, document.attributes);
+            TLRPC.BotInlineResult result = adapter.results.get(position - adapter.firstResultItem);
+            return getSizeForItem(result.document, result.document != null ? result.document.attributes :
+                    result.content != null ? result.content.attributes : result.thumb != null ? result.thumb.attributes : null);
         }
 
         public Size getSizeForItem(TLRPC.Document document, List<TLRPC.DocumentAttribute> attributes) {

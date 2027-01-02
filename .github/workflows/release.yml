@@ -5,7 +5,7 @@ on:
       version:
         description: Release tag
         required: true
-        default: v0.2.8
+        default: v0.2.9
 permissions:
   contents: read
 concurrency:
@@ -31,6 +31,10 @@ jobs:
           mkdir -p "$RUNNER_TEMP/photo-cache-tests"
           javac -d "$RUNNER_TEMP/photo-cache-tests" TMessagesProj/src/main/java/org/telegram/operagram/PhotoCacheKey.java tests/java/PhotoCacheKeyTest.java
           java -cp "$RUNNER_TEMP/photo-cache-tests" PhotoCacheKeyTest
+      - name: Check overlapping GIF saves and refreshes
+        run: |
+          javac -d "$RUNNER_TEMP/gif-tests" TMessagesProj/src/main/java/org/telegram/messenger/SavedGifSync.java tests/java/SavedGifSyncTest.java
+          java -ea -cp "$RUNNER_TEMP/gif-tests" org.telegram.messenger.SavedGifSyncTest
       - name: Install Android toolchain
         run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
       - name: Free runner disk
@@ -110,4 +114,4 @@ jobs:
           VERSION: ${{ inputs.version }}
           COMMIT: ${{ github.sha }}
         run: |
-          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Use page-aligned native libraries and verify clean installs and upgrades on Android 17. Separate invitation entry from credentials on small screens and support returning to edit them.'
+          gh release create "$VERSION" release/* --target "$COMMIT" --title "OperaGram $VERSION" --notes 'Keep all saved GIFs visible, including the last item in each grid. Refresh the list after rapid saves, removals and changes from other devices, and restore the full list on restart.'

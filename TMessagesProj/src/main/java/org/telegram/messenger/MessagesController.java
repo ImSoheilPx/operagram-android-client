@@ -525,7 +525,6 @@ public class MessagesController extends BaseController implements NotificationCe
     public boolean canRevokePmInbox;
     public int maxRecentStickersCount;
     public int maxFaveStickersCount;
-    public int maxRecentGifsCount;
     public int callReceiveTimeout;
     public int callRingTimeout;
     public int callConnectTimeout;
@@ -1656,7 +1655,6 @@ public class MessagesController extends BaseController implements NotificationCe
         secretWebpagePreview = mainPreferences.getInt("secretWebpage2", 2);
         maxGroupCount = mainPreferences.getInt("maxGroupCount", 200);
         maxMegagroupCount = mainPreferences.getInt("maxMegagroupCount", 10000);
-        maxRecentGifsCount = mainPreferences.getInt("maxRecentGifsCount", 200);
         maxRecentStickersCount = mainPreferences.getInt("maxRecentStickersCount", 30);
         maxFaveStickersCount = mainPreferences.getInt("maxFaveStickersCount", 5);
         maxEditTime = mainPreferences.getInt("maxEditTime", 3600);
@@ -3745,7 +3743,6 @@ public class MessagesController extends BaseController implements NotificationCe
             maxGroupCount = config.chat_size_max;
             maxEditTime = config.edit_time_limit;
             ratingDecay = config.rating_e_decay;
-//            maxRecentGifsCount = config.saved_gifs_limit;
             maxRecentStickersCount = config.stickers_recent_limit;
 //            maxFaveStickersCount = config.stickers_faved_limit;
             revokeTimeLimit = config.revoke_time_limit;
@@ -3848,7 +3845,6 @@ public class MessagesController extends BaseController implements NotificationCe
             editor.putInt("maxMegagroupCount", maxMegagroupCount);
             editor.putInt("maxEditTime", maxEditTime);
             editor.putInt("ratingDecay", ratingDecay);
-            editor.putInt("maxRecentGifsCount", maxRecentGifsCount);
             editor.putInt("maxRecentStickersCount", maxRecentStickersCount);
             editor.putInt("maxFaveStickersCount", maxFaveStickersCount);
             editor.putInt("callReceiveTimeout", callReceiveTimeout);
@@ -8629,23 +8625,9 @@ public class MessagesController extends BaseController implements NotificationCe
     }
 
     public void saveGif(Object parentObject, TLRPC.Document document) {
-        if (parentObject == null || !MessageObject.isGifDocument(document)) {
-            return;
+        if (document != null && MessageObject.isGifDocument(document)) {
+            getMediaDataController().sendGifChange(parentObject, document, false);
         }
-        TLRPC.TL_messages_saveGif req = new TLRPC.TL_messages_saveGif();
-        req.id = new TLRPC.TL_inputDocument();
-        req.id.id = document.id;
-        req.id.access_hash = document.access_hash;
-        req.id.file_reference = document.file_reference;
-        if (req.id.file_reference == null) {
-            req.id.file_reference = new byte[0];
-        }
-        req.unsave = false;
-        getConnectionsManager().sendRequest(req, (response, error) -> {
-            if (error != null && FileRefController.isFileRefError(error.text)) {
-                getFileRefController().requestReference(parentObject, req);
-            }
-        });
     }
 
     public void saveRecentSticker(Object parentObject, TLRPC.Document document, boolean asMask) {

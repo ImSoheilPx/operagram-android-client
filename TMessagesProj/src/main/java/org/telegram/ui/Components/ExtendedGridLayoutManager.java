@@ -57,7 +57,7 @@ public class ExtendedGridLayoutManager extends GridLayoutManager {
         firstRowMax = 0;
 
         final int itemsCount = getFlowItemCount();
-        lastSpanCount = itemsCount;
+        lastSpanCount = getSpanCount();
         if (itemsCount == 0) {
             return;
         }
@@ -85,7 +85,7 @@ public class ExtendedGridLayoutManager extends GridLayoutManager {
                 moveToNewRow = currentItemsInRow != 0;
                 requiredSpan = spanCount;
             } else {
-                requiredSpan = Math.min(spanCount, (int) Math.floor(spanCount * (size.width / size.height * preferredRowSize / viewPortAvailableSize)));
+                requiredSpan = Math.max(1, Math.min(spanCount, (int) Math.floor(spanCount * (size.width / size.height * preferredRowSize / viewPortAvailableSize))));
                 moveToNewRow = spanLeft < requiredSpan || requiredSpan > 33 && spanLeft < requiredSpan - 15;
                 if (size.full) {
                     itemSpans.put(a, spanLeft);
@@ -159,6 +159,30 @@ public class ExtendedGridLayoutManager extends GridLayoutManager {
 
     protected Size getSizeForItem(int i) {
         return new Size(100, 100);
+    }
+
+    @Override
+    public void onItemsChanged(RecyclerView recyclerView) {
+        super.onItemsChanged(recyclerView);
+        lastSpanCount = 0;
+    }
+
+    @Override
+    public void onAdapterChanged(RecyclerView.Adapter oldAdapter, RecyclerView.Adapter newAdapter) {
+        super.onAdapterChanged(oldAdapter, newAdapter);
+        lastSpanCount = 0;
+    }
+
+    @Override
+    public void onItemsUpdated(RecyclerView recyclerView, int start, int count, Object payload) {
+        super.onItemsUpdated(recyclerView, start, count, payload);
+        lastSpanCount = 0;
+    }
+
+    @Override
+    public void onItemsMoved(RecyclerView recyclerView, int from, int to, int count) {
+        super.onItemsMoved(recyclerView, from, to, count);
+        lastSpanCount = 0;
     }
 
     private void checkLayout() {

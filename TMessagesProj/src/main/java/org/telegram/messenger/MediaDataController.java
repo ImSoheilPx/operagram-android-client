@@ -316,7 +316,7 @@ public class MediaDataController extends BaseController {
     private boolean[] recentStickersLoaded = new boolean[9];
 
     private ArrayList<TLRPC.Document> recentGifs = new ArrayList<>();
-    private boolean loadingRecentGifs;
+    private SavedGifSync gifSync = new SavedGifSync();
     private boolean recentGifsLoaded;
 
     private boolean loadingPremiumGiftStickers;
@@ -388,7 +388,7 @@ public class MediaDataController extends BaseController {
         featuredStickersLoaded[0] = false;
         loadingFeaturedStickers[1] = false;
         featuredStickersLoaded[1] = false;
-        loadingRecentGifs = false;
+        gifSync = new SavedGifSync();
         recentGifsLoaded = false;
 
         currentFetchingEmoji.clear();
@@ -1114,12 +1114,23 @@ public class MediaDataController extends BaseController {
     }
 
     public void removeRecentGif(TLRPC.Document document) {
-        for (int i = 0, N = recentGifs.size(); i < N; i++) {
-            if (recentGifs.get(i).id == document.id) {
-                recentGifs.remove(i);
-                break;
-            }
+        int index = recentGifIndex(document.id);
+        if (index >= 0) {
+            recentGifs.remove(index);
         }
+        sendGifChange("gif", document, true);
+        deleteCachedGif(document.id);
+        notifyRecentGifsChanged();
+    }
+
+    void sendGifChange(Object parentObject, TLRPC.Document document, boolean unsave) {
+        final SavedGifSync sync = gifSync;
+        sync.beginWrite();
+        Runnable done = () -> {
+            if (sync == gifSync && sync.finishWrite()) {
+                loadRecents(TYPE_IMAGE, true, false, true);
+            }
+        };
         TLRPC.TL_messages_saveGif req = new TLRPC.TL_messages_saveGif();
         req.id = new TLRPC.TL_inputDocument();
         req.id.id = document.id;
@@ -1128,59 +1139,57 @@ public class MediaDataController extends BaseController {
         if (req.id.file_reference == null) {
             req.id.file_reference = new byte[0];
         }
-        req.unsave = true;
+        req.unsave = unsave;
         getConnectionsManager().sendRequest(req, (response, error) -> {
-            if (error != null && FileRefController.isFileRefError(error.text)) {
-                getFileRefController().requestReference("gif", req);
+            if (error != null && parentObject != null && FileRefController.isFileRefError(error.text)) {
+                getFileRefController().requestReference(parentObject, req, done);
+            } else {
+                AndroidUtilities.runOnUIThread(done);
             }
         });
+    }
+
+    private void deleteCachedGif(long id) {
         getMessagesStorage().getStorageQueue().postRunnable(() -> {
             try {
-                getMessagesStorage().getDatabase().executeFast("DELETE FROM web_recent_v3 WHERE id = '" + document.id + "' AND type = 2").stepThis().dispose();
+                getMessagesStorage().getDatabase().executeFast("DELETE FROM web_recent_v3 WHERE id = '" + id + "' AND type = 2").stepThis().dispose();
             } catch (Exception e) {
                 FileLog.e(e);
             }
         });
     }
 
-    public boolean hasRecentGif(TLRPC.Document document) {
-        for (int a = 0; a < recentGifs.size(); a++) {
-            TLRPC.Document image = recentGifs.get(a);
-            if (image.id == document.id) {
-                recentGifs.remove(a);
-                recentGifs.add(0, image);
-                return true;
+    private void notifyRecentGifsChanged() {
+        getNotificationCenter().postNotificationName(NotificationCenter.recentDocumentsDidLoad, true, TYPE_IMAGE);
+    }
+
+    private int recentGifIndex(long id) {
+        for (int i = 0; i < recentGifs.size(); i++) {
+            if (recentGifs.get(i).id == id) {
+                return i;
             }
         }
-        return false;
+        return -1;
+    }
+
+    public boolean hasRecentGif(TLRPC.Document document) {
+        return document != null && recentGifIndex(document.id) >= 0;
     }
 
     public void addRecentGif(TLRPC.Document document, int date, boolean showReplaceBulletin) {
         if (document == null) {
             return;
         }
-        boolean found = false;
-        for (int a = 0; a < recentGifs.size(); a++) {
-            TLRPC.Document image = recentGifs.get(a);
-            if (image.id == document.id) {
-                recentGifs.remove(a);
-                recentGifs.add(0, image);
-                found = true;
-                break;
-            }
+        gifSync.edited();
+        int index = recentGifIndex(document.id);
+        if (index >= 0) {
+            recentGifs.remove(index);
         }
-        if (!found) {
-            recentGifs.add(0, document);
-        }
-        if ((recentGifs.size() > getMessagesController().config.savedGifsLimitDefault.get() && !UserConfig.getInstance(currentAccount).isPremium()) || recentGifs.size() > getMessagesController().config.savedGifsLimitPremium.get()) {
-            TLRPC.Document old = recentGifs.remove(recentGifs.size() - 1);
-            getMessagesStorage().getStorageQueue().postRunnable(() -> {
-                try {
-                    getMessagesStorage().getDatabase().executeFast("DELETE FROM web_recent_v3 WHERE id = '" + old.id + "' AND type = 2").stepThis().dispose();
-                } catch (Exception e) {
-                    FileLog.e(e);
-                }
-            });
+        recentGifs.add(0, document);
+        int limit = getUserConfig().isPremium() ? getMessagesController().config.savedGifsLimitPremium.get()
+                : getMessagesController().config.savedGifsLimitDefault.get();
+        if (index < 0 && limit > 0 && recentGifs.size() > limit) {
+            deleteCachedGif(recentGifs.remove(recentGifs.size() - 1).id);
             if (showReplaceBulletin) {
                 AndroidUtilities.runOnUIThread(() -> {
                     NotificationCenter.getGlobalInstance().postNotificationName(NotificationCenter.showBulletin, Bulletin.TYPE_STICKER, document, StickerSetBulletinLayout.TYPE_REPLACED_TO_FAVORITES_GIFS);
@@ -1189,7 +1198,10 @@ public class MediaDataController extends BaseController {
         }
         ArrayList<TLRPC.Document> arrayList = new ArrayList<>();
         arrayList.add(document);
-        processLoadedRecentDocuments(0, arrayList, true, date, false);
+        processLoadedRecentDocuments(TYPE_IMAGE, arrayList, true, Math.max(1, date), false);
+        if (index != 0) {
+            notifyRecentGifsChanged();
+        }
     }
 
     public boolean isLoadingStickers(int type) {
@@ -1968,11 +1980,11 @@ public class MediaDataController extends BaseController {
     }
 
     public void loadRecents(int type, boolean gif, boolean cache, boolean force) {
+        final SavedGifSync sync = gifSync;
         if (gif) {
-            if (loadingRecentGifs) {
+            if (!sync.beginRead(force)) {
                 return;
             }
-            loadingRecentGifs = true;
             if (recentGifsLoaded) {
                 cache = false;
             }
@@ -2021,9 +2033,17 @@ public class MediaDataController extends BaseController {
                     cursor.dispose();
                     AndroidUtilities.runOnUIThread(() -> {
                         if (gif) {
-                            recentGifs = arrayList;
-                            loadingRecentGifs = false;
-                            recentGifsLoaded = true;
+                            if (sync != gifSync) {
+                                return;
+                            }
+                            if (sync.finishRead()) {
+                                recentGifs = arrayList;
+                                recentGifsLoaded = true;
+                                notifyRecentGifsChanged();
+                            }
+                            // Validate cold caches, including truncated lists from older clients.
+                            loadRecents(type, true, false, true);
+                            return;
                         } else {
                             recentStickers[type] = arrayList;
                             loadingRecentStickers[type] = false;
@@ -2033,9 +2053,17 @@ public class MediaDataController extends BaseController {
                             preloadNextGreetingsSticker();
                         }
                         getNotificationCenter().postNotificationName(NotificationCenter.recentDocumentsDidLoad, gif, type);
-                        loadRecents(type, gif, false, false);
+                        loadRecents(type, false, false, false);
                     });
                 } catch (Throwable e) {
+                    if (gif) {
+                        AndroidUtilities.runOnUIThread(() -> {
+                            if (sync == gifSync) {
+                                sync.finishRead();
+                                loadRecents(type, true, false, true);
+                            }
+                        });
+                    }
                     getMessagesStorage().checkSQLException(e);
                 }
             });
@@ -2060,7 +2088,7 @@ public class MediaDataController extends BaseController {
                 }
                 if (Math.abs(System.currentTimeMillis() - lastLoadTime) < 60 * 60 * 1000) {
                     if (gif) {
-                        loadingRecentGifs = false;
+                        sync.finishRead();
                     } else {
                         loadingRecentStickers[type] = false;
                     }
@@ -2069,15 +2097,28 @@ public class MediaDataController extends BaseController {
             }
             if (gif) {
                 TLRPC.TL_messages_getSavedGifs req = new TLRPC.TL_messages_getSavedGifs();
-                req.hash = calcDocumentsHash(recentGifs);
-                getConnectionsManager().sendRequest(req, (response, error) -> {
-                    ArrayList<TLRPC.Document> arrayList = null;
-                    if (response instanceof TLRPC.TL_messages_savedGifs) {
-                        TLRPC.TL_messages_savedGifs res = (TLRPC.TL_messages_savedGifs) response;
-                        arrayList = res.gifs;
+                req.hash = calcDocumentsHash(recentGifs, Integer.MAX_VALUE);
+                getConnectionsManager().sendRequest(req, (response, error) -> AndroidUtilities.runOnUIThread(() -> {
+                    if (sync != gifSync) {
+                        return;
                     }
-                    processLoadedRecentDocuments(type, arrayList, true, 0, true);
-                });
+                    if (!sync.finishRead()) {
+                        loadRecents(type, true, false, true);
+                        return;
+                    }
+                    if (error != null || !(response instanceof TLRPC.messages_SavedGifs)) {
+                        preferences.edit().remove("lastGifLoadTime").apply();
+                        return;
+                    }
+                    recentGifsLoaded = true;
+                    preferences.edit().putLong("lastGifLoadTime", System.currentTimeMillis()).apply();
+                    if (response instanceof TLRPC.TL_messages_savedGifs) {
+                        ArrayList<TLRPC.Document> snapshot = ((TLRPC.TL_messages_savedGifs) response).gifs;
+                        recentGifs = new ArrayList<>(snapshot);
+                        processLoadedRecentDocuments(type, snapshot, true, 0, true);
+                        notifyRecentGifsChanged();
+                    }
+                }));
             } else {
                 TLObject request;
                 if (type == TYPE_FAVE) {
@@ -2145,7 +2186,8 @@ public class MediaDataController extends BaseController {
                     SQLiteDatabase database = getMessagesStorage().getDatabase();
                     int maxCount;
                     if (gif) {
-                        maxCount = getMessagesController().maxRecentGifsCount;
+                        // The server already applied the account quota to this snapshot.
+                        maxCount = documents.size();
                     } else {
                         if (type == TYPE_GREETINGS || type == TYPE_PREMIUM_STICKERS) {
                             maxCount = 200;
@@ -2201,7 +2243,7 @@ public class MediaDataController extends BaseController {
                     }
                     state.dispose();
                     database.commitTransaction();
-                    if (!replace && documents.size() >= maxCount) {
+                    if (!replace && documents.size() > maxCount) {
                         database.beginTransaction();
                         for (int a = maxCount; a < documents.size(); a++) {
                             database.executeFast("DELETE FROM web_recent_v3 WHERE id = '" + documents.get(a).id + "' AND type = " + cacheType).stepThis().dispose();
@@ -2213,43 +2255,30 @@ public class MediaDataController extends BaseController {
                 }
             });
         }
-        if (date == 0) {
+        if (!gif && date == 0) {
             AndroidUtilities.runOnUIThread(() -> {
                 SharedPreferences.Editor editor = MessagesController.getEmojiSettings(currentAccount).edit();
-                if (gif) {
-                    loadingRecentGifs = false;
-                    recentGifsLoaded = true;
-                    editor.putLong("lastGifLoadTime", System.currentTimeMillis()).apply();
+                loadingRecentStickers[type] = false;
+                recentStickersLoaded[type] = true;
+                if (type == TYPE_IMAGE) {
+                    editor.putLong("lastStickersLoadTime", System.currentTimeMillis()).apply();
+                } else if (type == TYPE_MASK) {
+                    editor.putLong("lastStickersLoadTimeMask", System.currentTimeMillis()).apply();
+                } else if (type == TYPE_GREETINGS) {
+                    editor.putLong("lastStickersLoadTimeGreet", System.currentTimeMillis()).apply();
+                } else if (type == TYPE_EMOJIPACKS) {
+                    editor.putLong("lastStickersLoadTimeEmojiPacks", System.currentTimeMillis()).apply();
+                } else if (type == TYPE_PREMIUM_STICKERS) {
+                    editor.putLong("lastStickersLoadTimePremiumStickers", System.currentTimeMillis()).apply();
                 } else {
-                    loadingRecentStickers[type] = false;
-                    recentStickersLoaded[type] = true;
-                    if (type == TYPE_IMAGE) {
-                        editor.putLong("lastStickersLoadTime", System.currentTimeMillis()).apply();
-                    } else if (type == TYPE_MASK) {
-                        editor.putLong("lastStickersLoadTimeMask", System.currentTimeMillis()).apply();
-                    } else if (type == TYPE_GREETINGS) {
-                        editor.putLong("lastStickersLoadTimeGreet", System.currentTimeMillis()).apply();
-                    } else if (type == TYPE_EMOJIPACKS) {
-                        editor.putLong("lastStickersLoadTimeEmojiPacks", System.currentTimeMillis()).apply();
-                    } else if (type == TYPE_PREMIUM_STICKERS) {
-                        editor.putLong("lastStickersLoadTimePremiumStickers", System.currentTimeMillis()).apply();
-                    } else {
-                        editor.putLong("lastStickersLoadTimeFavs", System.currentTimeMillis()).apply();
-                    }
-
+                    editor.putLong("lastStickersLoadTimeFavs", System.currentTimeMillis()).apply();
                 }
                 if (documents != null) {
-                    if (gif) {
-                        recentGifs = documents;
-                    } else {
-                        recentStickers[type] = documents;
-                    }
+                    recentStickers[type] = documents;
                     if (type == TYPE_GREETINGS) {
                         preloadNextGreetingsSticker();
                     }
-                    getNotificationCenter().postNotificationName(NotificationCenter.recentDocumentsDidLoad, gif, type);
-                } else {
-
+                    getNotificationCenter().postNotificationName(NotificationCenter.recentDocumentsDidLoad, false, type);
                 }
             });
         }

@@ -952,7 +952,7 @@ public class FileRefController extends BaseController {
             }
             req.id.file_reference = file_reference;
             getConnectionsManager().sendRequest(req, (response, error) -> {
-
+                AndroidUtilities.runOnUIThread((Runnable) requester.args[1]);
             });
         } else if (requester.args[0] instanceof TLRPC.TL_messages_saveRecentSticker) {
             TLRPC.TL_messages_saveRecentSticker req = (TLRPC.TL_messages_saveRecentSticker) requester.args[0];
@@ -1061,8 +1061,7 @@ public class FileRefController extends BaseController {
         } else if (args[0] instanceof TL_ephemeral.TL_sendMessage && !(((TL_ephemeral.TL_sendMessage) args[0]).media instanceof TLRPC.TL_inputMediaPaidMedia) && !(((TL_ephemeral.TL_sendMessage) args[0]).media instanceof TLRPC.TL_inputMediaPoll) || args[0] instanceof TLRPC.TL_messages_editMessage || args[0] instanceof TLRPC.TL_messages_addPollAnswer) {
             AndroidUtilities.runOnUIThread(() -> getSendMessagesHelper().performSendMessageRequest((TLObject) args[0], (MessageObject) args[1], (String) args[2], (SendMessagesHelper.DelayedMessage) args[3], (Boolean) args[4], (SendMessagesHelper.DelayedMessage) args[5], null, null, (Boolean) args[6]));
         } else if (args[0] instanceof TLRPC.TL_messages_saveGif) {
-            TLRPC.TL_messages_saveGif req = (TLRPC.TL_messages_saveGif) args[0];
-            //do nothing
+            AndroidUtilities.runOnUIThread((Runnable) args[1]);
         } else if (args[0] instanceof TLRPC.TL_messages_saveRecentSticker) {
             TLRPC.TL_messages_saveRecentSticker req = (TLRPC.TL_messages_saveRecentSticker) args[0];
             //do nothing
@@ -1394,9 +1393,7 @@ public class FileRefController extends BaseController {
                         break;
                     }
                 }
-                if (cache) {
-                    getMediaDataController().processLoadedRecentDocuments(MediaDataController.TYPE_IMAGE, savedGifs.gifs, true, 0, true);
-                }
+                // A reference lookup may predate an edit. Only loadRecents owns the list.
             } else if (response instanceof TLRPC.TL_messages_stickerSet) {
                 TLRPC.TL_messages_stickerSet stickerSet = (TLRPC.TL_messages_stickerSet) response;
                 if (result == null) {

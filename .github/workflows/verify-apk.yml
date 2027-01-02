@@ -52,7 +52,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v0.2.7 --pattern OperaGram.apk --pattern SHA256SUMS --dir previous
+          gh release download v0.2.8 --pattern OperaGram.apk --pattern SHA256SUMS --dir previous
           (cd previous && sha256sum --check SHA256SUMS)
       - name: Enable hardware acceleration
         run: |
